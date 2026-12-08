@@ -737,15 +737,21 @@ function App() {
   }, [tiptapEditor, settings.fontFamily]);
 
   // Opens a note by id, expanding its collapsed group so the sidebar shows it.
+  // The index is taken from the list switchDocument reads at call time: a
+  // closure's `docs` can predate a re-sort (the wiki-link storage is updated
+  // in an effect), and its index would open a different note. Reading refs
+  // also keeps the callback's identity stable for memoized panels.
+  const navigateActionsRef = useRef({ toggleGroupCollapsed: noteGroups.toggleGroupCollapsed, switchDocument: fs.switchDocument });
+  navigateActionsRef.current = { toggleGroupCollapsed: noteGroups.toggleGroupCollapsed, switchDocument: fs.switchDocument };
   const handleNavigateToDoc = useCallback((docId: string) => {
-    const idx = docs.findIndex((doc) => doc.id === docId);
+    const idx = docsRef.current.findIndex((doc) => doc.id === docId);
     if (idx < 0) return;
-    const targetGroup = groups.find((g) => g.noteIds.includes(docId));
+    const targetGroup = groupsRef.current.find((g) => g.noteIds.includes(docId));
     if (targetGroup?.collapsed) {
-      noteGroups.toggleGroupCollapsed(targetGroup.id);
+      navigateActionsRef.current.toggleGroupCollapsed(targetGroup.id);
     }
-    void fs.switchDocument(idx);
-  }, [docs, groups, noteGroups.toggleGroupCollapsed, fs.switchDocument]);
+    void navigateActionsRef.current.switchDocument(idx);
+  }, []);
 
   // Wiki-link decorations depend on the live docs list and callbacks.
   useEffect(() => {
