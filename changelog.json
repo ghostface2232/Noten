@@ -1,22 +1,16 @@
 {
   "ko": [
-    "다른 노트의 이름을 바꾼 뒤 입력하면 열려 있던 노트의 내용이 그 노트의 파일을 덮어쓰던 문제를 고쳤습니다.",
-    "노트를 열기만 해도 파일이 다시 쓰이던 문제를 고쳤습니다.",
-    "프런트매터, 주석, HTML, 각주, 수식처럼 편집기가 직접 다루지 않는 Markdown을 저장할 때 잃거나 바꾸지 않습니다. 이런 내용은 렌더링하지 않고 원문 그대로 보여 줍니다.",
-    "위키 링크에 저장할 때마다 역슬래시가 늘어나던 문제, 한글 옆의 굵게가 다시 열면 풀리던 문제, 글자 옆의 이미지가 입력 중 사라지던 문제를 고쳤습니다.",
-    "다른 사람에게 받은 노트의 Mermaid 다이어그램이나 PDF 내보내기가 외부 서버에 연결을 시도할 수 있던 보안 문제를 고쳤습니다. 이 과정에서 Mermaid의 themeCSS와 fontFamily 지시문은 적용되지 않게 바뀌었습니다.",
-    "설정 파일을 읽지 못하면 기본 설정으로 넘어가지 않고 어떻게 할지 묻습니다. 노트 폴더를 직접 지정한 경우 노트가 사라진 것처럼 보이던 문제입니다.",
-    "저장이 실패하면 저장될 때까지 알림을 표시하고 계속 다시 시도합니다. 삭제, 복원, 가져오기, 이미지 작업의 실패와 예기치 않은 오류도 화면에 알립니다.",
-    "기본 버튼에 마우스를 올리면 글자가 보이지 않던 문제와 다크 모드 대화상자의 테마를 고쳤습니다. 자동 업데이트는 Noten을 보고 있을 때 60초 동안 입력이 없어야 설치합니다."
+    "커맨드 팔레트를 추가했습니다. Ctrl+P로 노트 제목을 검색해 바로 열고, 한글 초성으로도 찾을 수 있습니다(ㅎㅇㄹ로 회의록). 없는 제목이면 그 이름으로 새 노트를 만듭니다. Ctrl+Shift+P나 >를 입력하면 앱 명령을 실행할 수 있습니다.",
+    "오른쪽 패널에 백링크 탭을 추가했습니다. 지금 노트를 위키 링크로 가리키는 노트들이 링크가 있는 줄과 함께 표시되고, 누르면 그 노트로 이동합니다.",
+    "#태그를 지원합니다. 노트에 #태그를 쓰면 강조 표시되고, 입력할 때 기존 태그를 추천합니다. 태그를 누르면 사이드바가 그 태그로 걸러지며, #project로 거르면 #project/alpha 같은 하위 태그도 함께 나옵니다. 커맨드 팔레트에서 #으로 태그를 찾을 수도 있습니다.",
+    "사이드바, 목차, 백링크, 커맨드 팔레트의 글자 크기, 여백, 아이콘을 하나로 맞췄습니다.",
+    "편집기와 UI 라이브러리를 최신 패치 버전으로 업데이트했습니다."
   ],
   "en": [
-    "Renaming another note and then typing could overwrite that note's file with the open note's text. Fixed.",
-    "Opening a note no longer rewrites its file.",
-    "Markdown the editor does not model, such as front matter, comments, HTML, footnotes and math, is no longer lost or changed on save. It shows as source text instead of being rendered.",
-    "Wiki links no longer gain backslashes on each save, bold next to Korean text stays bold on reopening, and an image beside text no longer disappears as you type.",
-    "A Mermaid diagram or PDF export from a note you received could try to connect to an outside server. That security issue is fixed, and Mermaid's themeCSS and fontFamily directives no longer apply as part of it.",
-    "If the settings file cannot be read, Noten now asks what to do instead of starting on defaults, which made notes in a custom folder look lost.",
-    "A failed save now shows a notice until it succeeds and keeps retrying. Failures to delete, restore, import or handle images, and unexpected errors, now appear on screen too.",
-    "Primary buttons stay readable on hover, and dialogs follow dark mode. Automatic updates now wait for 60 seconds without input while you are looking at Noten."
+    "New command palette. Press Ctrl+P to find a note by title and open it, including by Korean initial consonants (ㅎㅇㄹ finds 회의록). If no note has that title, you can create it. Press Ctrl+Shift+P or type > to run app commands.",
+    "The right-hand panel has a new Backlinks tab. It lists the notes whose wiki links point to the current one, with the line each link is on, and opens a note when you click it.",
+    "#tags are here. A #tag in a note is highlighted, and existing tags are suggested as you type. Clicking a tag filters the sidebar to it, and filtering by #project also shows nested tags like #project/alpha. You can also find tags in the command palette by typing #.",
+    "Type size, spacing and icons now match across the sidebar, outline, backlinks and command palette.",
+    "The editor and UI libraries are updated to their latest patch versions."
   ]
 }
