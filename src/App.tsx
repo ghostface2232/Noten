@@ -37,6 +37,9 @@ import { useStyles as useSidebarStyles } from "./components/Sidebar.styles";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { OutlinePanel } from "./components/OutlinePanel";
 import { StatusBar } from "./components/StatusBar";
+import { CommandPalette } from "./components/CommandPalette";
+import type { PaletteCommand } from "./utils/paletteItems";
+import { openNewWindow } from "./utils/newWindow";
 import { clampOutlinePos, OUTLINE_PANEL_WIDTH } from "./utils/outline";
 import { animateScrollTop } from "./utils/scrollAnimation";
 
@@ -321,6 +324,8 @@ function App() {
   const activeFloatingEditorControl: FloatingEditorControl = docSearchOpen ? "search" : docGoToLineOpen ? "goto" : null;
   const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
+  // The palette's opening query ("" notes, ">" commands); null while closed.
+  const [paletteQuery, setPaletteQuery] = useState<string | null>(null);
   const [notesDirConflict, setNotesDirConflict] = useState<NotesDirConflictDialogState | null>(null);
   // Filled in below, once useAutoSave exists. The updater's quiet install
   // ends the process without a close event, so this is the last chance to get
@@ -726,6 +731,17 @@ function App() {
     tiptapEditor?.storage.offscreenBlocks.remeasure();
   }, [tiptapEditor, settings.fontFamily]);
 
+  // Opens a note by id, expanding its collapsed group so the sidebar shows it.
+  const handleNavigateToDoc = useCallback((docId: string) => {
+    const idx = docs.findIndex((doc) => doc.id === docId);
+    if (idx < 0) return;
+    const targetGroup = groups.find((g) => g.noteIds.includes(docId));
+    if (targetGroup?.collapsed) {
+      noteGroups.toggleGroupCollapsed(targetGroup.id);
+    }
+    void fs.switchDocument(idx);
+  }, [docs, groups, noteGroups.toggleGroupCollapsed, fs.switchDocument]);
+
   // Wiki-link decorations depend on the live docs list and callbacks.
   useEffect(() => {
     if (!tiptapEditor?.storage.wikiLink) return;
@@ -734,22 +750,14 @@ function App() {
     storage.groups = groups;
     storage.locale = locale;
     storage.activeNoteId = docs[activeIndex]?.id ?? null;
-    storage.navigateToDoc = (docId: string) => {
-      const idx = docs.findIndex((doc) => doc.id === docId);
-      if (idx < 0) return;
-      const targetGroup = groups.find((g) => g.noteIds.includes(docId));
-      if (targetGroup?.collapsed) {
-        noteGroups.toggleGroupCollapsed(targetGroup.id);
-      }
-      void fs.switchDocument(idx);
-    };
+    storage.navigateToDoc = handleNavigateToDoc;
     storage.createNoteWithTitle = (title: string) => fs.createNoteWithTitle(title);
     const refreshSignature = `${wikiDocIndexSignature}\u0002${locale}`;
     if (lastWikiRefreshSignatureRef.current !== refreshSignature) {
       lastWikiRefreshSignatureRef.current = refreshSignature;
       refreshWikiLinkDecorations(tiptapEditor);
     }
-  }, [tiptapEditor, docs, activeIndex, locale, groups, noteGroups.toggleGroupCollapsed, fs.switchDocument, fs.createNoteWithTitle, wikiDocIndexSignature]);
+  }, [tiptapEditor, docs, activeIndex, locale, groups, handleNavigateToDoc, fs.createNoteWithTitle, wikiDocIndexSignature]);
 
   // Most upstream mutations (autosave, rename, pin, color, etc.) already sort
   // via sortAndPersistDocs / doSave. But several setDocs sites outside the
@@ -1427,6 +1435,62 @@ function App() {
     };
   }, [tiptapEditor, handleOutlineJump, showEditorNotice, locale]);
 
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarOpen((o) => {
+      if (o) { setSidebarSearchOpen(false); setSidebarSearchQuery(""); }
+      return !o;
+    });
+  }, []);
+
+  const handleOpenPalette = useCallback((mode: "notes" | "commands") => {
+    setPaletteQuery(mode === "commands" ? ">" : "");
+  }, []);
+  const handleClosePalette = useCallback(() => setPaletteQuery(null), []);
+
+  // A note created from the palette is opened once its commit reaches `docs`;
+  // createNoteWithTitle provisions it without switching to it.
+  const [pendingOpenNoteId, setPendingOpenNoteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pendingOpenNoteId || !docs.some((doc) => doc.id === pendingOpenNoteId)) return;
+    setPendingOpenNoteId(null);
+    handleNavigateToDoc(pendingOpenNoteId);
+  }, [pendingOpenNoteId, docs, handleNavigateToDoc]);
+  const handleCreateNoteFromPalette = useCallback((title: string) => {
+    void fs.createNoteWithTitle(title).then((id) => {
+      if (id) setPendingOpenNoteId(id);
+    });
+  }, [fs.createNoteWithTitle]);
+
+  const paletteCommands = useMemo((): PaletteCommand[] => [
+    { id: "new-note", label: t("menu.newDoc", locale), shortcut: "Ctrl+N", run: () => { void fs.newNote(); } },
+    { id: "new-window", label: t("menu.newWindow", locale), shortcut: "Ctrl+Shift+N", run: openNewWindow },
+    { id: "import", label: t("palette.cmd.import", locale), shortcut: "Ctrl+O", run: fs.importFile },
+    {
+      id: "search-notes",
+      label: t("palette.cmd.searchNotes", locale),
+      run: () => { setSidebarOpen(true); setSidebarSearchOpen(true); },
+    },
+    { id: "find", label: t("palette.cmd.find", locale), shortcut: "Ctrl+F", run: handleOpenSearch },
+    {
+      id: "replace",
+      label: t("palette.cmd.replace", locale),
+      shortcut: "Ctrl+H",
+      run: () => { setDocGoToLineOpen(false); setDocSearchOpen(true); setDocSearchReplace(true); },
+    },
+    { id: "go-to-line", label: t("palette.cmd.goToLine", locale), shortcut: "Ctrl+G", run: handleOpenGoToLine },
+    { id: "toggle-outline", label: t("palette.cmd.toggleOutline", locale), shortcut: "Ctrl+Shift+O", run: handleToggleOutline },
+    { id: "toggle-focus", label: t("palette.cmd.toggleFocusMode", locale), shortcut: "F8", run: handleToggleFocusMode },
+    { id: "toggle-sidebar", label: t("palette.cmd.toggleSidebar", locale), run: handleToggleSidebar },
+    { id: "toggle-theme", label: t(isDarkMode ? "menu.lightMode" : "menu.darkMode", locale), run: handleToggleTheme },
+    { id: "export-md", label: t("palette.cmd.exportMd", locale), run: handleExportMd },
+    { id: "export-pdf", label: t("palette.cmd.exportPdf", locale), run: handleExportPdf },
+    { id: "settings", label: t("menu.settings", locale), run: handleOpenSettings },
+  ], [
+    locale, isDarkMode, fs.newNote, fs.importFile, handleOpenSearch, handleOpenGoToLine,
+    handleToggleOutline, handleToggleFocusMode, handleToggleSidebar, handleToggleTheme,
+    handleExportMd, handleExportPdf, handleOpenSettings,
+  ]);
+
   useKeyboardShortcuts({
     tiptapRef,
     docSearchOpen,
@@ -1439,6 +1503,7 @@ function App() {
     onImportFile: fs.importFile,
     onToggleOutline: handleToggleOutline,
     onToggleFocusMode: handleToggleFocusMode,
+    onOpenPalette: handleOpenPalette,
   });
 
   useEffect(() => {
@@ -1722,12 +1787,7 @@ function App() {
                 </span>
               }
               className={styles.sidebarToggleBtn}
-              onClick={() => {
-                setSidebarOpen((o) => {
-                  if (o) { setSidebarSearchOpen(false); setSidebarSearchQuery(""); }
-                  return !o;
-                });
-              }}
+              onClick={handleToggleSidebar}
             />
           </div>
 
@@ -2128,6 +2188,17 @@ function App() {
         onRestartApp={updater.restartApp}
       />
       <div id="portal-root" />
+      <CommandPalette
+        open={paletteQuery !== null}
+        initialQuery={paletteQuery ?? ""}
+        locale={locale}
+        docs={docs}
+        activeNoteId={activeDoc?.id ?? null}
+        commands={paletteCommands}
+        onClose={handleClosePalette}
+        onOpenNote={handleNavigateToDoc}
+        onCreateNote={handleCreateNoteFromPalette}
+      />
     </FluentProvider>
   );
 }
