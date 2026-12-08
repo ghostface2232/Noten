@@ -57,13 +57,11 @@ export function SidePanelTabs({ tab, locale, backlinkCount, onTabChange }: SideP
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const host = e.currentTarget as HTMLElement;
     const next: SidePanelTab = tab === "outline" ? "backlinks" : "outline";
     onTabChange(next);
+    // Each view renders its own strip, so this one is gone by the next frame.
     requestAnimationFrame(() => {
-      host
-        .querySelector<HTMLButtonElement>(`[data-side-panel-tab="${next}"]`)
-        ?.focus();
+      document.querySelector<HTMLButtonElement>(`[data-side-panel-tab="${next}"]`)?.focus();
     });
   };
   const renderTab = (id: SidePanelTab, label: string, count: number | null) => (

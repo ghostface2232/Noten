@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { useState } from "react";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { BacklinksPanel } from "./BacklinksPanel";
@@ -48,5 +49,19 @@ describe("SidePanelTabs", () => {
     fireEvent.click(backlinks);
     fireEvent.keyDown(outline, { key: "ArrowRight" });
     expect(onTabChange.mock.calls).toEqual([["backlinks"], ["backlinks"]]);
+  });
+
+  it("moves focus to the new tab when the view switch replaces the strip", async () => {
+    function Panel() {
+      const [tab, setTab] = useState<"outline" | "backlinks">("outline");
+      // Keyed by view, as each panel renders its own strip.
+      return <SidePanelTabs key={tab} tab={tab} locale="en" backlinkCount={null} onTabChange={setTab} />;
+    }
+    render(<Panel />);
+    const outline = screen.getByRole("tab", { name: "Table of Contents" });
+    outline.focus();
+    fireEvent.keyDown(outline, { key: "ArrowRight" });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement?.getAttribute("data-side-panel-tab")).toBe("backlinks");
   });
 });
