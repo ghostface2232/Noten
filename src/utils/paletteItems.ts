@@ -1,8 +1,10 @@
 import { fuzzyMatch } from "./fuzzyMatch";
 import { normalizeNoteTitle } from "./noteText";
 import type { NoteDoc } from "./noteTypes";
+import type { NoteTag } from "./noteRefs";
 
 export const COMMAND_PREFIX = ">";
+export const TAG_PREFIX = "#";
 const MAX_RESULTS = 50;
 
 export interface PaletteCommand {
@@ -15,12 +17,14 @@ export interface PaletteCommand {
 export type PaletteItem =
   | { kind: "note"; key: string; noteId: string; title: string; indices: number[] }
   | { kind: "create"; key: string; title: string }
+  | ({ kind: "tag"; key: string; indices: number[] } & NoteTag)
   | { kind: "command"; key: string; command: PaletteCommand; indices: number[] };
 
-export type PaletteMode = "notes" | "commands";
+export type PaletteMode = "notes" | "commands" | "tags";
 
 export function paletteMode(query: string): PaletteMode {
-  return query.startsWith(COMMAND_PREFIX) ? "commands" : "notes";
+  if (query.startsWith(COMMAND_PREFIX)) return "commands";
+  return query.startsWith(TAG_PREFIX) ? "tags" : "notes";
 }
 
 interface Scored<T> {
@@ -44,8 +48,22 @@ export function buildPaletteItems(
   docs: readonly NoteDoc[],
   activeNoteId: string | null,
   commands: readonly PaletteCommand[],
+  tags: readonly NoteTag[] = [],
 ): PaletteItem[] {
-  if (paletteMode(query) === "commands") {
+  const mode = paletteMode(query);
+  if (mode === "tags") {
+    const needle = query.slice(TAG_PREFIX.length);
+    const scored: { item: PaletteItem; score: number; count: number; label: string }[] = [];
+    for (const tag of tags) {
+      const match = fuzzyMatch(needle, tag.label);
+      if (!match) continue;
+      const item: PaletteItem = { ...tag, kind: "tag", key: `tag:${tag.tag}`, indices: match.indices };
+      scored.push({ item, score: match.score, count: tag.count, label: tag.label });
+    }
+    return scored.sort((a, b) => b.score - a.score || b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, MAX_RESULTS).map(({ item }) => item);
+  }
+  if (mode === "commands") {
     const needle = query.slice(COMMAND_PREFIX.length);
     const scored: Scored<PaletteItem>[] = [];
     commands.forEach((command, index) => {

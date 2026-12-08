@@ -1262,3 +1262,14 @@
     color: #666;
   }
 }
+.ProseMirror .noten-tag {
+  color: var(--editor-color-accent);
+  background-color: color-mix(in srgb, var(--editor-color-accent) 10%, transparent);
+  border-radius: 999px;
+  padding-inline: 0.2em;
+  cursor: pointer;
+}
+
+.ProseMirror .noten-tag:hover {
+  background-color: color-mix(in srgb, var(--editor-color-accent) 18%, transparent);
+}

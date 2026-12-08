@@ -19,9 +19,11 @@ function renderPalette(overrides: Partial<CommandPaletteProps> = {}) {
     docs: [doc("a", "회의록", 2), doc("b", "Shopping", 1)],
     activeNoteId: null,
     commands: [{ id: "focus", label: "Toggle focus mode", shortcut: "F8", run: vi.fn() }],
+    getTags: vi.fn(() => []),
     onClose: vi.fn(),
     onOpenNote: vi.fn(),
     onCreateNote: vi.fn(),
+    onOpenTag: vi.fn(),
     ...overrides,
   };
   render(
@@ -79,7 +81,7 @@ describe("CommandPalette", () => {
   it("takes focus back when asked to open while already open", () => {
     const props = {
       open: true, initialQuery: "", locale: "en" as const, docs: [], activeNoteId: null, commands: [],
-      onClose: vi.fn(), onOpenNote: vi.fn(), onCreateNote: vi.fn(),
+      onClose: vi.fn(), onOpenNote: vi.fn(), onCreateNote: vi.fn(), getTags: vi.fn(() => []), onOpenTag: vi.fn(),
     };
     const { rerender } = render(<FluentProvider theme={webLightTheme}><CommandPalette {...props} openRequest={1} /></FluentProvider>);
     const input = screen.getByRole("combobox") as HTMLInputElement;
@@ -94,6 +96,17 @@ describe("CommandPalette", () => {
     const { input } = renderPalette();
     fireEvent.change(input, { target: { value: "cost $$ and $&" } });
     expect(screen.getByText("Create note “cost $$ and $&”")).toBeTruthy();
+  });
+
+  it("loads tags in # mode and opens the chosen tag filter", () => {
+    const getTags = vi.fn(() => [{ tag: "project/alpha", label: "Project/Alpha", count: 3 }]);
+    const { props, input } = renderPalette({ getTags });
+    expect(getTags).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "#pal" } });
+    expect(screen.getByRole("option").textContent).toBe("#Project/Alpha3");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(props.onOpenTag).toHaveBeenCalledWith("project/alpha");
   });
 
   it("closes on Escape without letting the window handler see it", () => {

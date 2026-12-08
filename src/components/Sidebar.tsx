@@ -19,6 +19,7 @@ import type { NoteDoc, NoteGroup } from "../hooks/useNotesLoader";
 import { stripMarkdownContent } from "../hooks/useNotesLoader";
 import type { Locale, NotesSortOrder } from "../hooks/useSettings";
 import { colorHex, type NoteColorId } from "../utils/noteColors";
+import { extractNoteRefs, findTagSnippet, parseTagQuery, type NoteRefs } from "../utils/noteRefs";
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
 import { useSidebarGroupDrag } from "../hooks/useSidebarGroupDrag";
 import { useSidebarAnimations, type ExitingDoc } from "../hooks/useSidebarAnimations";
@@ -552,6 +553,29 @@ export const Sidebar = memo(function Sidebar({
     return () => clearTimeout(timer);
   }, [sidebarSearchQuery]);
 
+  const tagQuery = parseTagQuery(debouncedQuery);
+  const tagCacheRef = useRef(new Map<string, { content: string; refs: NoteRefs }>());
+  const tagRefs = useMemo(() => {
+    const cache = tagCacheRef.current;
+    if (tagQuery === null) {
+      cache.clear();
+      return cache;
+    }
+
+    const activeIds = new Set<string>();
+    docs.forEach((doc, index) => {
+      activeIds.add(doc.id);
+      const content = index === activeIndex ? getDocumentContent(index) : doc.content;
+      if (cache.get(doc.id)?.content !== content) {
+        cache.set(doc.id, { content, refs: extractNoteRefs(content) });
+      }
+    });
+    for (const id of cache.keys()) {
+      if (!activeIds.has(id)) cache.delete(id);
+    }
+    return cache;
+  }, [docs, activeIndex, getDocumentContent, tagQuery]);
+
   // Cache stripped note text, and its lowercase form, by content. `docs` is a
   // new array on every autosave commit, so anything derived per note inside
   // filteredDocs runs about once a second while the user types with the
@@ -562,7 +586,7 @@ export const Sidebar = memo(function Sidebar({
     // When search is inactive, filteredDocs short-circuits and never reads this
     // map — so drop the stripped body copies rather than retaining one per note
     // for the rest of the session (a third in-memory copy of every body).
-    if (!debouncedQuery) {
+    if (!debouncedQuery || tagQuery !== null) {
       cache.clear();
       return cache;
     }
@@ -581,7 +605,7 @@ export const Sidebar = memo(function Sidebar({
       if (!activeIds.has(id)) cache.delete(id);
     }
     return cache;
-  }, [docs, debouncedQuery]);
+  }, [docs, debouncedQuery, tagQuery]);
 
   const filteredDocs = useMemo(() => {
     const colorOk = (doc: NoteDoc) => !colorFilter || doc.color === colorFilter;
@@ -595,6 +619,12 @@ export const Sidebar = memo(function Sidebar({
     for (let i = 0; i < docs.length; i++) {
       const doc = docs[i];
       if (!colorOk(doc)) continue;
+      if (tagQuery !== null) {
+        const cached = tagRefs.get(doc.id);
+        const snippet = cached && findTagSnippet(cached.refs, tagQuery);
+        if (snippet) results.push({ doc, originalIndex: i, matchType: "body", snippet });
+        continue;
+      }
       const titleMatch = doc.fileName.toLowerCase().includes(q);
       const cached = strippedContentMap.get(doc.id);
       const bodyMatch = !!cached && cached.lower.includes(q);
@@ -612,7 +642,7 @@ export const Sidebar = memo(function Sidebar({
       return compareNotesForSidebar(a.doc, b.doc, notesSortOrder, locale);
     });
     return results;
-  }, [docs, debouncedQuery, strippedContentMap, notesSortOrder, locale, colorFilter]);
+  }, [docs, debouncedQuery, tagQuery, tagRefs, strippedContentMap, notesSortOrder, locale, colorFilter]);
 
   useEffect(() => {
     if (editingNoteId !== null && inputRef.current) {

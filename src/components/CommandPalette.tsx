@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { AddRegular, DocumentRegular, FlashRegular } from "@fluentui/react-icons";
+import { AddRegular, DocumentRegular, FlashRegular, NumberSymbolRegular } from "@fluentui/react-icons";
 import { t } from "../i18n";
 import type { Locale } from "../hooks/useSettings";
 import { MOTION_DURATION_BASE } from "../styles/interactions";
 import type { NoteDoc } from "../utils/noteTypes";
+import type { NoteTag } from "../utils/noteRefs";
 import {
   buildPaletteItems,
   COMMAND_PREFIX,
@@ -152,9 +153,11 @@ export interface CommandPaletteProps {
   docs: readonly NoteDoc[];
   activeNoteId: string | null;
   commands: readonly PaletteCommand[];
+  getTags: () => readonly NoteTag[];
   onClose: () => void;
   onOpenNote: (noteId: string) => void;
   onCreateNote: (title: string) => void;
+  onOpenTag: (tag: string) => void;
 }
 
 export function CommandPalette({
@@ -165,9 +168,11 @@ export function CommandPalette({
   docs,
   activeNoteId,
   commands,
+  getTags,
   onClose,
   onOpenNote,
   onCreateNote,
+  onOpenTag,
 }: CommandPaletteProps) {
   const styles = useStyles();
   const [query, setQuery] = useState(initialQuery);
@@ -196,10 +201,11 @@ export function CommandPalette({
     if (open) inputRef.current?.focus();
   }, [open, initialQuery, openRequest]);
 
-  const items = useMemo(
-    () => (open ? buildPaletteItems(query, docs, activeNoteId, commands) : []),
-    [open, query, docs, activeNoteId, commands],
-  );
+  const mode = paletteMode(query);
+  const items = useMemo(() => {
+    if (!open) return [];
+    return buildPaletteItems(query, docs, activeNoteId, commands, mode === "tags" ? getTags() : undefined);
+  }, [open, query, docs, activeNoteId, commands, mode, getTags]);
 
   useEffect(() => {
     setSelected(0);
@@ -237,6 +243,7 @@ export function CommandPalette({
     if (!item) return;
     if (item.kind === "note") finish(() => onOpenNote(item.noteId));
     else if (item.kind === "create") finish(() => onCreateNote(item.title));
+    else if (item.kind === "tag") finish(() => onOpenTag(item.tag));
     else finish(item.command.run);
   };
 
@@ -270,7 +277,6 @@ export function CommandPalette({
     }
   };
 
-  const mode = paletteMode(query);
   const optionId = (index: number) => `command-palette-option-${index}`;
 
   return createPortal(
@@ -289,7 +295,8 @@ export function CommandPalette({
           className={styles.input}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={t(mode === "commands" ? "palette.commandsPlaceholder" : "palette.notesPlaceholder", locale)}
+          placeholder={t(mode === "commands" ? "palette.commandsPlaceholder" :
+            mode === "tags" ? "palette.tagsPlaceholder" : "palette.notesPlaceholder", locale)}
           role="combobox"
           aria-expanded="true"
           aria-controls="command-palette-list"
@@ -314,6 +321,10 @@ export function CommandPalette({
                 icon = <AddRegular />;
                 // A function, so `$&` or `$$` in the typed title stay literal.
                 label = t("palette.createNote", locale).replace("{title}", () => item.title);
+              } else if (item.kind === "tag") {
+                icon = <NumberSymbolRegular />;
+                label = <>#<Highlighted text={item.label} indices={item.indices} matchClass={styles.match} /></>;
+                hint = item.count.toLocaleString(locale);
               } else {
                 icon = <FlashRegular />;
                 label = <Highlighted text={item.command.label} indices={item.indices} matchClass={styles.match} />;

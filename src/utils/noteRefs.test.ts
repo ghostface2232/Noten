@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { extractNoteRefs, findBacklinks, forEachProseLine, NoteRefIndex } from "./noteRefs";
+import {
+  collectTags, extractNoteRefs, findBacklinks, findTagSnippet, forEachProseLine,
+  NoteRefIndex, noteHasTag, parseTagQuery,
+} from "./noteRefs";
 import type { NoteDoc, NoteGroup } from "./noteTypes";
 
 function doc(id: string, fileName: string, content: string, extra: Partial<NoteDoc> = {}): NoteDoc {
@@ -51,6 +54,57 @@ describe("extractNoteRefs", () => {
 
   it("ignores links in code", () => {
     expect(extractNoteRefs("`[[a]]`\n```\n[[b]]\n```").links).toEqual([]);
+  });
+
+  it("reads Unicode tags and escaped underscores with the required boundaries", () => {
+    const body = "#회의 and #project/alpha, C# a#b #1 # H\n" +
+      "`#code` [[#x]] #my\\_tag #to-do-";
+    expect(extractNoteRefs(body).tags).toEqual(["회의", "project/alpha", "my_tag", "to-do"]);
+    expect(extractNoteRefs("## Heading #inner").tags).toEqual(["inner"]);
+    expect(extractNoteRefs("](#anchor) http://x/#frag # Heading ## #-- #123_").tags).toEqual([]);
+    expect(extractNoteRefs("`a`#no [[a]]#no #yes/").tags).toEqual(["yes"]);
+  });
+
+  it("ignores tags in front matter, fenced code, math blocks and comments", () => {
+    const body = [
+      "---", 'title: "#yaml"', "---",
+      "```js", "#code", "```",
+      "> ~~~", "> #quote", "> ~~~",
+      "- ```", "  #list", "  ```",
+      "$$", "#math", "$$",
+      "<!-- #comment -->",
+    ].join("\n");
+    expect(extractNoteRefs(body).tags).toEqual([]);
+  });
+});
+
+describe("tag search", () => {
+  it("uses the first spelling, folds case and NFC, and counts each tag once per note", () => {
+    const docs = [
+      doc("a", "A", "#CAFE\u0301 #Café #Zebra #project/Alpha"),
+      doc("b", "B", "#café #project/alpha"),
+    ];
+    const index = new NoteRefIndex();
+    expect(collectTags(docs, (d) => index.refsOf(d))).toEqual([
+      { tag: "café", label: "CAFE\u0301", count: 2 },
+      { tag: "project/alpha", label: "project/Alpha", count: 2 },
+      { tag: "zebra", label: "Zebra", count: 1 },
+    ]);
+  });
+
+  it("recognizes one tag query and uses the first line matching it or a child", () => {
+    const refs = extractNoteRefs("#projects #other\nSee #Project/Alpha today\n#project appears later");
+    const tag = parseTagQuery("  #PROJECT  ");
+    expect(tag).toBe("project");
+    expect(noteHasTag(refs, tag!)).toBe(true);
+    expect(findTagSnippet(refs, tag!)).toEqual({ before: "See ", match: "#Project/Alpha", after: " today" });
+    expect(findTagSnippet(refs, "proj")).toBeNull();
+  });
+
+  it("leaves ordinary and multi-token queries for the existing text search", () => {
+    for (const query of ["meeting notes", "find #project", "#project alpha", "#1", "# Heading", "#project,"]) {
+      expect(parseTagQuery(query)).toBeNull();
+    }
   });
 });
 

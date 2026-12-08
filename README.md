@@ -26,6 +26,7 @@ Download `noten-setup.exe` from [GitHub Releases](https://github.com/ghostface22
 - **Slash commands** - Type `/` to insert headings, lists, code blocks, images, tables, Mermaid diagrams, and more
 - **Wiki links** - Type `[[` to link or create notes; links keep following notes when they are renamed
 - **Backlinks** - The right-hand panel's Backlinks tab lists every note whose wiki links open the current one, with the line each link sits on
+- **Inline tags** - Type `#tag` in a note and click it to filter the sidebar. Search by tag with `#` in the command palette, or filter by `#project` to include nested tags like `#project/alpha`.
 - **Anchor links** - Link to a heading in the same note with `[text](#heading-slug)`; typing `#` in the link editor suggests headings, additional `#` characters filter by heading depth, clicking jumps to the target, and a broken target shows a notice
 - **Table of contents** - Toggleable heading outline panel with click-to-jump, current-heading highlight, and keyboard navigation
 - **Focus mode** - Dim everything except the block you are writing, with the editor chrome tucked away

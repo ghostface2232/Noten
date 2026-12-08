@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPaletteItems, type PaletteCommand } from "./paletteItems";
+import { buildPaletteItems, paletteMode, type PaletteCommand } from "./paletteItems";
 import type { NoteDoc } from "./noteTypes";
 
 function doc(id: string, fileName: string, updatedAt: number): NoteDoc {
@@ -34,5 +34,19 @@ describe("buildPaletteItems", () => {
       .toEqual(["command:new", "command:focus"]);
     expect(buildPaletteItems(">foc", docs, null, commands).map((item) => item.key))
       .toEqual(["command:focus"]);
+  });
+
+  it("lists only tags in # mode and matches their labels fuzzily", () => {
+    const tags = [
+      { tag: "회의", label: "회의", count: 2 },
+      { tag: "project/alpha", label: "Project/Alpha", count: 3 },
+    ];
+    expect(paletteMode("#")).toBe("tags");
+    expect(buildPaletteItems("#", docs, null, commands, tags).map((item) => item.key))
+      .toEqual(["tag:project/alpha", "tag:회의"]);
+    expect(buildPaletteItems("#ㅎㅇ", docs, null, commands, tags)).toEqual([
+      { kind: "tag", key: "tag:회의", tag: "회의", label: "회의", count: 2, indices: [0, 1] },
+    ]);
+    expect(buildPaletteItems("#missing", docs, null, commands, tags)).toEqual([]);
   });
 });

@@ -1,0 +1,119 @@
+import { Extension } from "@tiptap/core";
+import type { ResolvedPos } from "@tiptap/pm/model";
+import { PluginKey } from "@tiptap/pm/state";
+import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
+import { fuzzyMatch } from "../utils/fuzzyMatch";
+import { TAG_SUGGESTION_PATTERN, type NoteTag } from "../utils/noteRefs";
+import { tagText } from "./NoteTags";
+import "../styles/slash-command.css";
+
+const noteTagSuggestionKey = new PluginKey("noteTagSuggestion");
+
+export function findTagSuggestionMatch({ $position }: { $position: ResolvedPos }) {
+  const { parent, parentOffset, nodeBefore, pos } = $position;
+  if (!parent.isTextblock || parent.type.spec.code || !nodeBefore?.isText) return null;
+  if (nodeBefore.marks.some((mark) => mark.type.spec.code)) return null;
+
+  const match = TAG_SUGGESTION_PATTERN.exec(tagText(parent).slice(0, parentOffset));
+  if (!match || match.index + match[0].length !== parentOffset) return null;
+  return { range: { from: pos - match[0].length, to: pos }, query: match[1], text: match[0] };
+}
+
+function renderTagSuggestions() {
+  let menu: HTMLDivElement | undefined;
+  let unmount: (() => void) | undefined;
+  let selected = 0;
+  let buttons: HTMLButtonElement[] = [];
+
+  function select(index: number, scroll: boolean) {
+    buttons[selected]?.classList.remove("is-selected");
+    buttons[selected]?.setAttribute("aria-selected", "false");
+    selected = index;
+    buttons[index].classList.add("is-selected");
+    buttons[index].setAttribute("aria-selected", "true");
+    if (scroll) buttons[index].scrollIntoView({ block: "nearest" });
+  }
+
+  function close() {
+    unmount?.();
+    menu = undefined;
+    unmount = undefined;
+    buttons = [];
+  }
+
+  function update(props: SuggestionProps<NoteTag, NoteTag>) {
+    if (!props.items.length) {
+      close();
+      return;
+    }
+    const isNew = !menu;
+    menu ??= document.createElement("div");
+    menu.className = "slash-command-menu";
+    menu.style.zIndex = "50";
+    menu.setAttribute("role", "listbox");
+    buttons = props.items.map((item, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.tabIndex = -1;
+      button.className = "slash-command-item";
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", "false");
+      const title = document.createElement("span");
+      title.className = "slash-command-title";
+      title.textContent = "#" + item.label;
+      button.append(title);
+      button.onmousedown = (event) => event.preventDefault();
+      button.onmouseenter = () => select(index, false);
+      button.onclick = () => props.command(item);
+      return button;
+    });
+    menu.replaceChildren(...buttons);
+    select(0, false);
+    if (isNew) unmount = props.mount(menu);
+  }
+
+  return {
+    onStart: update,
+    onUpdate: update,
+    onExit: close,
+    onKeyDown: ({ event }: { event: KeyboardEvent }) => {
+      if (!buttons.length || event.isComposing) return false;
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        const step = event.key === "ArrowUp" ? -1 : 1;
+        select((selected + step + buttons.length) % buttons.length, true);
+        return true;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        buttons[selected].click();
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+export default Extension.create({
+  name: "noteTagSuggestion",
+
+  addProseMirrorPlugins() {
+    return [Suggestion<NoteTag, NoteTag>({
+      editor: this.editor,
+      pluginKey: noteTagSuggestionKey,
+      char: "#",
+      container: "#portal-root",
+      findSuggestionMatch: findTagSuggestionMatch,
+      items: ({ query, editor }) => {
+        const matches = [];
+        for (const item of editor.storage.noteTags.getTags?.() ?? []) {
+          const match = fuzzyMatch(query, item.label);
+          if (match) matches.push({ item, score: match.score });
+        }
+        return matches.sort((a, b) => b.score - a.score).slice(0, 20).map(({ item }) => item);
+      },
+      command: ({ editor, range, props }) => {
+        editor.view.dispatch(editor.state.tr.insertText("#" + props.label + " ", range.from, range.to));
+      },
+      render: renderTagSuggestions,
+    })];
+  },
+});

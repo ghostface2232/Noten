@@ -40,7 +40,7 @@ import { StatusBar } from "./components/StatusBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { BacklinksPanel } from "./components/BacklinksPanel";
 import { SidePanelTabs } from "./components/SidePanelTabs";
-import { findBacklinks, NoteRefIndex, type Backlink } from "./utils/noteRefs";
+import { collectTags, findBacklinks, NoteRefIndex, type Backlink, type NoteTag } from "./utils/noteRefs";
 import type { PaletteCommand } from "./utils/paletteItems";
 import { openNewWindow } from "./utils/newWindow";
 import { clampOutlinePos, OUTLINE_PANEL_WIDTH } from "./utils/outline";
@@ -1466,6 +1466,27 @@ function App() {
   // commit again on every autosave: a commit while the editor has focus walks
   // the editor's whole DOM (see src/components/AGENTS.md).
   const noteRefIndexRef = useRef<NoteRefIndex | null>(null);
+  const getTags = useMemo(() => {
+    let tags: NoteTag[] | undefined;
+    return () => {
+      if (tags) return tags;
+      const index = (noteRefIndexRef.current ??= new NoteRefIndex());
+      index.retain(docs);
+      return (tags = collectTags(docs, (doc) => index.refsOf(doc)));
+    };
+  }, [docs]);
+  const handleOpenTag = useCallback((tag: string) => {
+    setSidebarOpen(true);
+    setSidebarSearchOpen(true);
+    setSidebarSearchQuery("#" + tag);
+  }, []);
+  useEffect(() => {
+    const storage = tiptapEditor?.storage.noteTags;
+    if (!storage) return;
+    storage.getTags = getTags;
+    storage.onTagClick = handleOpenTag;
+  }, [tiptapEditor, getTags, handleOpenTag]);
+
   const lastBacklinksRef = useRef<{ signature: string; value: Backlink[] } | null>(null);
   const backlinks = useMemo(() => {
     if (!outlinePanelOpen || !activeDoc) return null;
@@ -2261,9 +2282,11 @@ function App() {
         docs={docs}
         activeNoteId={activeDoc?.id ?? null}
         commands={paletteCommands}
+        getTags={getTags}
         onClose={handleClosePalette}
         onOpenNote={handleNavigateToDoc}
         onCreateNote={handleCreateNoteFromPalette}
+        onOpenTag={handleOpenTag}
       />
     </FluentProvider>
   );
