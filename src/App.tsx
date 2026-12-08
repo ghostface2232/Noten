@@ -58,6 +58,8 @@ const EDITOR_NOTICE_MS = 1100;
 const FATAL_NOTICE_MS = 6000;
 const FATAL_NOTICE_THROTTLE_MS = 30_000;
 const FAILED_SAVE_RETRY_MS = 15_000;
+// One array, so the memoized backlinks panel does not commit on every render.
+const NO_BACKLINKS: Backlink[] = [];
 
 /** Which notice a fatal error shows. Grouped by what the user can act on —
  *  the code and the cause go to crash.log, not to a transient notice. */
@@ -2126,7 +2128,7 @@ function App() {
                 <BacklinksPanel
                   editor={noteEditor}
                   locale={locale}
-                  backlinks={backlinks ?? []}
+                  backlinks={backlinks ?? NO_BACKLINKS}
                   heading={sidePanelHeading}
                   onClose={handleCloseOutline}
                   onOpenNote={handleNavigateToDoc}
