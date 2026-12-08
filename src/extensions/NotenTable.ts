@@ -71,7 +71,8 @@ export const NotenTable = Table.extend({
   parseMarkdown(token, helpers) {
     const header = token.header as CellToken[] | undefined;
     const rows = token.rows as CellToken[][] | undefined;
-    return parseTableMarkdown(
+    return parseTableMarkdown.call(
+      this,
       {
         ...token,
         header: header?.map(clearPlaceholder),
