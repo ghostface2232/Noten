@@ -32,7 +32,8 @@ const useStyles = makeStyles({
     maxHeight: "min(440px, calc(100vh - 120px))",
     backgroundColor: tokens.colorNeutralBackground1,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
-    borderRadius: "10px",
+    // Rows, radii and colours follow the app's menus and sidebar rows.
+    borderRadius: "8px",
     boxShadow: tokens.shadow28,
     overflow: "hidden",
     animationName: {
@@ -50,8 +51,8 @@ const useStyles = makeStyles({
     backgroundColor: "transparent",
     color: tokens.colorNeutralForeground1,
     fontFamily: "inherit",
-    fontSize: "15px",
-    padding: "14px 16px",
+    fontSize: "14px",
+    padding: "12px 14px",
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
     "::placeholder": { color: tokens.colorNeutralForeground4 },
   },
@@ -68,9 +69,9 @@ const useStyles = makeStyles({
   item: {
     display: "flex",
     alignItems: "center",
-    gap: "10px",
-    minHeight: "34px",
-    padding: "0 10px",
+    gap: "8px",
+    minHeight: "32px",
+    padding: "0 8px",
     borderRadius: "6px",
     fontSize: "13px",
     color: tokens.colorNeutralForeground2,
@@ -84,7 +85,7 @@ const useStyles = makeStyles({
     display: "flex",
     flexShrink: 0,
     fontSize: "16px",
-    color: tokens.colorNeutralForeground3,
+    color: tokens.colorNeutralForeground2,
   },
   label: {
     flex: 1,
@@ -95,7 +96,7 @@ const useStyles = makeStyles({
   },
   match: {
     fontWeight: 600,
-    color: tokens.colorNeutralForeground1,
+    color: tokens.colorBrandForeground1,
   },
   hint: {
     flexShrink: 0,

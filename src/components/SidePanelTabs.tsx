@@ -34,9 +34,11 @@ const useStyles = makeStyles({
   tabSelected: {
     color: tokens.colorNeutralForeground1,
   },
+  // The sidebar's count style (group and All Notes counts).
   count: {
-    marginLeft: "4px",
-    fontWeight: 400,
+    marginLeft: "5px",
+    fontSize: "11px",
+    fontWeight: 500,
     color: tokens.colorNeutralForeground3,
     fontVariantNumeric: "tabular-nums",
   },

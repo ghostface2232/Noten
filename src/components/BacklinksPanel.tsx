@@ -8,8 +8,8 @@ import type { Backlink } from "../utils/noteRefs";
 import { useSidePanelStyles } from "./SidePanel.styles";
 
 const useStyles = makeStyles({
-  // Two lines per source: its title at the outline's item size, then the
-  // linking line below it in the caption size and colour.
+  // Two lines per source, as a sidebar search result shows a note: its title
+  // as a note row, then the linking line in the sidebar's snippet style.
   item: {
     whiteSpace: "normal",
     paddingTop: "6px",
@@ -20,7 +20,6 @@ const useStyles = makeStyles({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    fontWeight: 500,
     color: tokens.colorNeutralForeground1,
   },
   context: {
@@ -28,10 +27,10 @@ const useStyles = makeStyles({
     WebkitLineClamp: 2,
     WebkitBoxOrient: "vertical",
     overflow: "hidden",
-    fontSize: "12px",
+    fontSize: "11px",
     lineHeight: "16px",
     marginTop: "2px",
-    color: tokens.colorNeutralForeground3,
+    color: tokens.colorNeutralForeground4,
   },
 });
 
@@ -83,7 +82,7 @@ function BacklinksPanelImpl({ editor, locale, backlinks, heading, onClose, onOpe
         <Tooltip content={t("sidePanel.close", locale)} relationship="label">
           <Button
             appearance="subtle"
-            icon={<DismissRegular />}
+            icon={<DismissRegular fontSize={16} />}
             className={panel.closeBtn}
             onClick={close}
             aria-label={t("sidePanel.close", locale)}

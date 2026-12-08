@@ -147,7 +147,7 @@ function OutlinePanelImpl({ editor, locale, open, docKey, heading, onClose, onNa
         <Tooltip content={i("sidePanel.close")} relationship="label">
           <Button
             appearance="subtle"
-            icon={<DismissRegular />}
+            icon={<DismissRegular fontSize={16} />}
             className={styles.closeBtn}
             onClick={close}
             aria-label={i("sidePanel.close")}
