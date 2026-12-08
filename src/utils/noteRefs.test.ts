@@ -110,6 +110,13 @@ describe("extractNoteRefs", () => {
     expect(extractNoteRefs("#snake\\_case_").tags).toEqual(["snake_case"]);
   });
 
+  it("reads a tag the editor joins across formatting inside it", () => {
+    expect(extractNoteRefs("#**project** and **#area**/alpha ~~#x~~y").tags).toEqual(["project", "area/alpha", "xy"]);
+    expect(extractNoteRefs("#snake_case and #a\\_b").tags).toEqual(["snake_case", "a_b"]);
+    const refs = extractNoteRefs("see **#area**/alpha now");
+    expect(findTagSnippet(refs, "area/alpha")).toEqual({ before: "see **", match: "#area/alpha", after: " now" });
+  });
+
   it("ignores links and tags in inline math, but not in prices or code", () => {
     const refs = extractNoteRefs("Equation $x + #ghost [[Target]]$ ends. $5 and #real [[Kept]] $6");
     expect(refs.tags).toEqual(["real"]);

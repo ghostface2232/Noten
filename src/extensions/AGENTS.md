@@ -50,7 +50,7 @@ Chromium's per-keystroke and per-IME-composition cost grows with the whole conte
 ## Tags
 
 - A tag starts with `#` at the start of a line or textblock, or after whitespace. It contains Unicode letters, marks, numbers, underscores, slashes and hyphens, with at least one letter. Trailing slashes and hyphens are excluded. Compare tags case-insensitively after NFC. A filter for `project` includes `project/alpha`.
-- The Markdown index and editor decorations must agree on tag recognition. Share the matcher in `src/utils/noteRefs.ts`. The index reads prose, masks wiki links and decodes saved `\_` inside tags. The editor masks code-like marks and inline atoms, skips code textblocks and treats hard breaks as spaces. Tags are decorations, so their Markdown stays plain text. On edits, remap the decoration set and rescan only touched textblocks, including code-mark changes.
+- The Markdown index and editor decorations must agree on tag recognition. Share the matcher in `src/utils/noteRefs.ts`. The index reads prose, masks wiki links and inline math, decodes saved `\_` inside tags, and drops emphasis delimiters before matching, since the editor joins text across marks (`#**a**` is the tag `a`). The editor masks code-like marks and inline atoms, skips code textblocks and treats hard breaks as spaces. Tags are decorations, so their Markdown stays plain text. On edits, remap the decoration set and rescan only touched textblocks, including code-mark changes.
 
 ## Images
 

@@ -33,22 +33,54 @@ export const TAG_PATTERN = new RegExp(TAG_START + "(" + TAG_CHAR + "+)", "gu");
 export const TAG_SUGGESTION_PATTERN = new RegExp(TAG_PATTERN.source + "$", "u");
 /** The rest of a tag after a point inside it. */
 export const TAG_REST_PATTERN = new RegExp("^" + TAG_CHAR + "*", "u");
-// In saved Markdown, emphasis delimiters may stand between the boundary and
-// the `#` (`**#tag**`), as the editor sees only the text inside them.
-const MARKDOWN_TAG_PATTERN = new RegExp(String.raw`(?<=(?:^|\s)[*_~]*)#((?:${TAG_CHAR}|\\_)+)`, "gu");
-
 export function normalizeTag(tag: string): string {
   return tag.normalize("NFC").toLowerCase().normalize("NFC");
 }
 
-export function* matchTags(text: string, markdown = false) {
-  for (const match of text.matchAll(markdown ? MARKDOWN_TAG_PATTERN : TAG_PATTERN)) {
-    // A raw `_` at the end closes emphasis; one inside a tag is saved as `\_`.
-    const spelling = (markdown ? match[1].replace(/(?<!\\)_+$/, "") : match[1]).replace(/[/-]+$/, "");
-    const label = markdown ? spelling.replace(/\\_/g, "_") : spelling;
-    if (/\p{L}/u.test(label)) {
-      yield { tag: normalizeTag(label), label, from: match.index, to: match.index + 1 + spelling.length };
+export function* matchTags(text: string) {
+  for (const match of text.matchAll(TAG_PATTERN)) {
+    const spelling = match[1].replace(/[/-]+$/, "");
+    if (/\p{L}/u.test(spelling)) {
+      yield { tag: normalizeTag(spelling), label: spelling, from: match.index, to: match.index + 1 + spelling.length };
     }
+  }
+}
+
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+
+/**
+ * Tags in a line of saved Markdown, read from the text the editor shows:
+ * emphasis delimiters are dropped, since the editor joins text across marks
+ * (`#**a**` reads as `#a`), and `\_` is an underscore. A raw `_` run counts as
+ * a delimiter only at a word's edge, as intraword underscores stay literal.
+ * `from` and `to` are columns of `line`.
+ */
+export function* matchMarkdownTags(line: string) {
+  let visible = "";
+  const columns: number[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === "\\" && line[i + 1] === "_") {
+      columns.push(i);
+      visible += "_";
+      i++;
+      continue;
+    }
+    if (char === "*" || char === "_" || (char === "~" && line[i + 1] === "~")) {
+      let end = i;
+      while (line[end] === char) end++;
+      const atEdge = char !== "_" || !WORD_CHAR.test(line[i - 1] ?? "") || !WORD_CHAR.test(line[end] ?? "");
+      if (atEdge) {
+        i = end - 1;
+        continue;
+      }
+    }
+    columns.push(i);
+    visible += char;
+  }
+  columns.push(line.length);
+  for (const match of matchTags(visible)) {
+    yield { ...match, from: columns[match.from], to: columns[match.to - 1] + (line[columns[match.to - 1]] === "\\" ? 2 : 1) };
   }
 }
 
@@ -289,7 +321,7 @@ export function extractNoteRefs(markdown: string): NoteRefs {
       links.push({ target, context });
       return "\ufffc".repeat(span.length);
     });
-    for (const { tag, label, from, to } of matchTags(masked, true)) {
+    for (const { tag, label, from, to } of matchMarkdownTags(masked)) {
       if (tagDetails.has(tag)) continue;
       const half = Math.max(0, Math.floor((80 - (to - from)) / 2));
       const start = Math.max(0, from - half);
