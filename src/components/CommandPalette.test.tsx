@@ -90,6 +90,12 @@ describe("CommandPalette", () => {
     expect(input.value).toBe("");
   });
 
+  it("shows a typed title with dollar signs as typed", () => {
+    const { input } = renderPalette();
+    fireEvent.change(input, { target: { value: "cost $$ and $&" } });
+    expect(screen.getByText("Create note “cost $$ and $&”")).toBeTruthy();
+  });
+
   it("closes on Escape without letting the window handler see it", () => {
     const windowHandler = vi.fn();
     window.addEventListener("keydown", windowHandler);

@@ -312,7 +312,8 @@ export function CommandPalette({
                 label = <Highlighted text={item.title} indices={item.indices} matchClass={styles.match} />;
               } else if (item.kind === "create") {
                 icon = <AddRegular />;
-                label = t("palette.createNote", locale).replace("{title}", item.title);
+                // A function, so `$&` or `$$` in the typed title stay literal.
+                label = t("palette.createNote", locale).replace("{title}", () => item.title);
               } else {
                 icon = <FlashRegular />;
                 label = <Highlighted text={item.command.label} indices={item.indices} matchClass={styles.match} />;
