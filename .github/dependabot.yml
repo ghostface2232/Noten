@@ -9,7 +9,10 @@ updates:
 
   # Grouped so one review covers one week's routine bumps; a major version gets
   # its own PR. The Tauri CLI refuses a minor version that differs between its
-  # npm packages and the crates, so merge the npm and Cargo Tauri bumps together.
+  # npm packages and the crates, and CI does not run `tauri build`, so a lone
+  # npm minor bump (@tauri-apps/api 2.13 beside tauri 2.12) passed CI and broke
+  # the 0.8.0 release build. Tauri minors are therefore held on both sides
+  # below; move them together, on purpose.
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -22,6 +25,8 @@ updates:
       # Pinned: see src/extensions/AGENTS.md before moving past 3.31.
       - dependency-name: "@tiptap/*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: cargo
     directories: ["/", "/src-tauri"]
@@ -31,3 +36,9 @@ updates:
       cargo-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # Held with the npm @tauri-apps/* packages above.
+      - dependency-name: "tauri"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "tauri-*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
