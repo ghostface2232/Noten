@@ -73,6 +73,22 @@ describe("forEachProseLine", () => {
     expect(proseLines(["- item", "", "      ```", "      code", "      ```", "b"].join("\n"))).toEqual(["- item", "b"]);
   });
 
+  it("keeps a code span open across lines of one paragraph", () => {
+    const refs = extractNoteRefs(["before `code", "#inside [[Target]]", "end` #after [[Kept]]"].join("\n"));
+    expect(refs.tags).toEqual(["after"]);
+    expect(refs.links.map((link) => link.target)).toEqual(["Kept"]);
+    // Unclosed in its paragraph, the backtick is literal text.
+    expect(extractNoteRefs(["a `b #one", "", "c` #two"].join("\n")).tags).toEqual(["one", "two"]);
+    expect(extractNoteRefs(["# Title `x #h", "#body `"].join("\n")).tags).toEqual(["h", "body"]);
+  });
+
+  it("scans a paragraph of unclosed backticks in linear time", () => {
+    const md = Array.from({ length: 40_000 }, () => "x ` #y").join("\n");
+    const started = performance.now();
+    expect(extractNoteRefs(md).tags).toEqual(["y"]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("blanks inline code spans, keeping columns", () => {
     expect(proseLines("a `[[x]]` b ``c ` [[y]]`` [[z]]")).toEqual([
       `a ${" ".repeat(7)} b ${" ".repeat(13)} [[z]]`,

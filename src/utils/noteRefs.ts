@@ -119,12 +119,41 @@ export function collectTags(docs: readonly NoteDoc[], refsOf: (doc: NoteDoc) => 
   return [...tags.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
+// The column after the first backtick run of exactly `run` in `line` at or
+// after `from`, or -1.
+function closingRunEnd(line: string, run: number, from: number): number {
+  const fence = "`".repeat(run);
+  let close = line.indexOf(fence, from);
+  while (close >= 0 && line[close + run] === "`") {
+    let skip = close;
+    while (line[skip] === "`") skip++;
+    close = line.indexOf(fence, skip);
+  }
+  return close < 0 ? -1 : close + run;
+}
+
+/**
+ * A code span still open at the end of a line, and how to ask whether a run
+ * closes later in the paragraph, since a code span may continue across lines.
+ */
+interface CodeSpanCarry {
+  open: number;
+  closesLater: (run: number) => boolean;
+}
+
 // Replaces each inline code span, delimiters included, with filler of the same
 // length, so nothing inside it reads as a link and later columns stay put.
-function blankCodeSpans(line: string, placeholder: string): string {
-  if (!line.includes("`")) return line;
+function blankCodeSpans(line: string, placeholder: string, carry: CodeSpanCarry): string {
   let out = "";
   let i = 0;
+  if (carry.open) {
+    const end = closingRunEnd(line, carry.open, 0);
+    if (end < 0) return placeholder.repeat(line.length);
+    out = placeholder.repeat(end);
+    i = end;
+    carry.open = 0;
+  }
+  if (!line.includes("`", i)) return out + line.slice(i);
   while (i < line.length) {
     if (line[i] !== "`") {
       out += line[i++];
@@ -132,29 +161,27 @@ function blankCodeSpans(line: string, placeholder: string): string {
     }
     let run = 1;
     while (line[i + run] === "`") run++;
-    const fence = "`".repeat(run);
-    let close = line.indexOf(fence, i + run);
-    // A closing run must be exactly as long as the opening one.
-    while (close >= 0 && line[close + run] === "`") {
-      let skip = close;
-      while (line[skip] === "`") skip++;
-      close = line.indexOf(fence, skip);
-    }
-    if (close < 0) {
-      out += fence;
+    const end = closingRunEnd(line, run, i + run);
+    if (end >= 0) {
+      out += placeholder.repeat(end - i);
+      i = end;
+    } else if (carry.closesLater(run)) {
+      carry.open = run;
+      return out + placeholder.repeat(line.length - i);
+    } else {
+      out += "`".repeat(run);
       i += run;
-      continue;
     }
-    out += placeholder.repeat(close + run - i);
-    i = close + run;
   }
   return out;
 }
 
+const NO_CARRY: CodeSpanCarry = { open: 0, closesLater: () => false };
+
 // Blanks code spans and inline math. Math is read on the line as written: its
 // body stops at a backtick, so a span never crosses a code span's edge.
-function blankInlineSource(line: string, placeholder: string): string {
-  const blanked = blankCodeSpans(line, placeholder);
+function blankInlineSource(line: string, placeholder: string, carry: CodeSpanCarry): string {
+  const blanked = blankCodeSpans(line, placeholder, carry);
   if (!line.includes("$")) return blanked;
   let out = "";
   let at = 0;
@@ -199,13 +226,29 @@ export function forEachProseLine(
   // Lines before this index hold no `-->` up to their paragraph's end, so a
   // paragraph of unclosed `<!--` lines is searched once, not once per line.
   let noCloseBefore = -1;
+  let lineIndex = 0;
+  // A failed search needs no cache: it means no later line of the paragraph
+  // holds a run of that length, so no later opener can ask for it again.
+  const codeSpan: CodeSpanCarry = {
+    open: 0,
+    closesLater: (run) => {
+      if (HEADING.test(quoteDepth(lines[lineIndex]).body)) return false;
+      for (let j = lineIndex + 1; j < lines.length; j++) {
+        // A blank line, a heading or a fence ends the paragraph.
+        const body = quoteDepth(lines[j]).body;
+        if (!body.trim() || HEADING.test(body) || FENCE_OPEN.test(body.trimStart())) return false;
+        if (lines[j].includes("`") && closingRunEnd(lines[j], run, 0) >= 0) return true;
+      }
+      return false;
+    },
+  };
   // Whether a `-->` outside code closes an inline comment before the paragraph ends.
   const closesInParagraph = (blanked: string, from: number, column: number): boolean => {
     if (blanked.indexOf("-->", column) >= 0) return true;
     if (from < noCloseBefore) return false;
     let j = from + 1;
     for (; j < lines.length && quoteDepth(lines[j]).body.trim(); j++) {
-      if (lines[j].includes("-->") && blankCodeSpans(lines[j], " ").includes("-->")) return true;
+      if (lines[j].includes("-->") && blankCodeSpans(lines[j], " ", NO_CARRY).includes("-->")) return true;
     }
     noCloseBefore = j;
     return false;
@@ -213,6 +256,7 @@ export function forEachProseLine(
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    lineIndex = i;
     const { depth, body } = quoteDepth(line);
     const blank = !body.trim();
 
@@ -232,6 +276,7 @@ export function forEachProseLine(
     if (blank) {
       inParagraph = false;
       inlineComment = false;
+      codeSpan.open = 0;
       continue;
     }
     if (!inlineComment) {
@@ -246,6 +291,7 @@ export function forEachProseLine(
       if (open && !indented && (open[1][0] !== "`" || !opener.slice(open[1].length).includes("`"))) {
         fence = { char: open[1][0], length: open[1].length, depth };
         inParagraph = false;
+        codeSpan.open = 0;
         continue;
       }
       if (!inParagraph && MATH_OPEN.test(body)) {
@@ -262,7 +308,7 @@ export function forEachProseLine(
     }
 
     // Code spans and inline math first, so a `<!--` inside one opens nothing.
-    const blanked = blankInlineSource(line, codePlaceholder);
+    const blanked = blankInlineSource(line, codePlaceholder, codeSpan);
     let kept = "";
     let original = "";
     let at = 0;
@@ -284,6 +330,8 @@ export function forEachProseLine(
       at = openAt + 4;
     }
     inParagraph = !HEADING.test(body);
+    // A heading is one line; a code span cannot run on past it.
+    if (!inParagraph) codeSpan.open = 0;
     if (kept.trim()) visit(kept, original);
   }
 }
