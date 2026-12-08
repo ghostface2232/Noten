@@ -274,6 +274,9 @@ export function CommandPalette({
       // Ctrl+P / Ctrl+Shift+P switch between notes and commands in place.
       e.preventDefault();
       setQuery(e.shiftKey ? COMMAND_PREFIX : "");
+      // The query may not change (an empty one stays empty), so the reset
+      // that follows a query change would not run.
+      setSelected(0);
     }
   };
 

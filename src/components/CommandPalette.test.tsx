@@ -109,6 +109,14 @@ describe("CommandPalette", () => {
     expect(props.onOpenTag).toHaveBeenCalledWith("project/alpha");
   });
 
+  it("selects the first row again on a repeated Ctrl+P with an empty query", () => {
+    const { props, input } = renderPalette();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "p", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onOpenNote).toHaveBeenCalledWith("a");
+  });
+
   it("closes on Escape without letting the window handler see it", () => {
     const windowHandler = vi.fn();
     window.addEventListener("keydown", windowHandler);
