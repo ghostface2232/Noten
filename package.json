@@ -22,7 +22,7 @@
     "@floating-ui/dom": "^1.7.6",
     "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.347",
-    "@tauri-apps/api": "^2",
+    "@tauri-apps/api": "~2.12.4",
     "@tauri-apps/plugin-dialog": "^2.6.0",
     "@tauri-apps/plugin-fs": "^2.4.5",
     "@tauri-apps/plugin-opener": "^2",
