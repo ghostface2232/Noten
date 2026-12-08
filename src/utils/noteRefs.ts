@@ -25,7 +25,6 @@ export interface NoteTag {
 
 const WIKI_LINK = /\[\[([^\[\]\n]+)\]\]/g;
 const FENCE_OPEN = /^(`{3,}|~{3,})/;
-const FENCE_PREFIX = /^(?:\s*(?:>\s?|(?:[-+*]|\d{1,9}[.)])\s+))+\s*/;
 const MAX_CONTEXT = 160;
 const TAG_CHAR = String.raw`[\p{L}\p{M}\p{N}_/-]`;
 const TAG_START = String.raw`(?<!\S)#`;
@@ -114,6 +113,18 @@ function blankCodeSpans(line: string, placeholder: string): string {
   return out;
 }
 
+const QUOTE_PREFIX = /^(?:[ \t]{0,3}>)*/;
+const MATH_OPEN = /^\s*\$\$/;
+const HEADING = /^\s{0,3}#{1,6}(?:\s|$)/;
+
+function quoteDepth(line: string): { depth: number; body: string } {
+  const prefix = QUOTE_PREFIX.exec(line)![0];
+  let depth = 0;
+  for (const char of prefix) if (char === ">") depth++;
+  const rest = line.slice(prefix.length);
+  return { depth, body: depth ? rest.replace(/^ /, "") : rest };
+}
+
 /**
  * Calls `visit` with every line of `markdown` that holds prose, with inline
  * code blanked out: front matter, fenced code, `$$` math blocks and HTML
@@ -125,63 +136,117 @@ export function forEachProseLine(
   visit: (line: string, original: string) => void,
   codePlaceholder = " ",
 ): void {
-  let pos = frontMatterEnd(markdown);
-  let fence: { char: string; length: number } | null = null;
-  let inMath = false;
-  let inComment = false;
-  while (pos <= markdown.length) {
-    const newline = markdown.indexOf("\n", pos);
-    const end = newline === -1 ? markdown.length : newline;
-    let line = markdown.slice(pos, end).replace(/\r$/, "");
-    pos = end + 1;
+  const lines = markdown.slice(frontMatterEnd(markdown)).split("\n").map((line) => line.replace(/\r$/, ""));
+  let fence: { char: string; length: number; depth: number } | null = null;
+  let blockComment = false;
+  let inlineComment = false;
+  // Math and block comments never interrupt a paragraph in the editor.
+  let inParagraph = false;
+  let inList = false;
 
-    // Fences and math also open inside quotes and list items.
-    const body = line.replace(/^(?:\s*>)*\s*/, "");
+  // Lines before this index hold no `-->` up to their paragraph's end, so a
+  // paragraph of unclosed `<!--` lines is searched once, not once per line.
+  let noCloseBefore = -1;
+  // Whether a `-->` outside code closes an inline comment before the paragraph ends.
+  const closesInParagraph = (blanked: string, from: number, column: number): boolean => {
+    if (blanked.indexOf("-->", column) >= 0) return true;
+    if (from < noCloseBefore) return false;
+    let j = from + 1;
+    for (; j < lines.length && quoteDepth(lines[j]).body.trim(); j++) {
+      if (lines[j].includes("-->") && blankCodeSpans(lines[j], " ").includes("-->")) return true;
+    }
+    noCloseBefore = j;
+    return false;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const { depth, body } = quoteDepth(line);
+    const blank = !body.trim();
+
+    if (blockComment) {
+      if (line.includes("-->")) blockComment = false;
+      continue;
+    }
     if (fence) {
-      const run = /^(`+|~+)\s*$/.exec(body)?.[1];
-      if (run && run[0] === fence.char && run.length >= fence.length) fence = null;
+      // A fence in a quote ends with the quote; fenced code has no lazy lines.
+      if (depth >= fence.depth) {
+        const run = /^\s*(`+|~+)\s*$/.exec(body)?.[1];
+        if (run && run[0] === fence.char && run.length >= fence.length) fence = null;
+        continue;
+      }
+      fence = null;
+    }
+    if (blank) {
+      inParagraph = false;
+      inlineComment = false;
       continue;
     }
-    if (inMath) {
-      if (body.trimEnd().endsWith("$$")) inMath = false;
-      continue;
-    }
-    const opener = body.replace(FENCE_PREFIX, "");
-    const open = FENCE_OPEN.exec(opener);
-    if (open) {
+    if (!inlineComment) {
+      const markers = /^((?:\s*(?:[-+*]|\d{1,9}[.)])\s+)*)(\s*)/.exec(body)!;
+      if (markers[1]) inList = true;
+      else if (!/^\s/.test(body)) inList = inList && inParagraph;
+      const opener = body.slice(markers[0].length);
+      const open = FENCE_OPEN.exec(opener);
+      // Four spaces in is indented code, unless the fence sits in a list item.
+      const indented = markers[2].length > 3 && !markers[1] && !inList;
       // A backtick fence's info string cannot hold a backtick.
-      if (open[1][0] !== "`" || !opener.slice(open[1].length).includes("`")) {
-        fence = { char: open[1][0], length: open[1].length };
+      if (open && !indented && (open[1][0] !== "`" || !opener.slice(open[1].length).includes("`"))) {
+        fence = { char: open[1][0], length: open[1].length, depth };
+        inParagraph = false;
+        continue;
+      }
+      if (!inParagraph && MATH_OPEN.test(body)) {
+        const end = mathBlockEnd(lines, i);
+        if (end >= 0) {
+          i = end;
+          continue;
+        }
+      }
+      if (!inParagraph && /^\s{0,3}<!--/.test(body)) {
+        if (!line.includes("-->", line.indexOf("<!--") + 4)) blockComment = true;
         continue;
       }
     }
-    if (body.startsWith("$$")) {
-      const rest = body.slice(2).trimEnd();
-      if (!rest.endsWith("$$")) inMath = true;
-      continue;
-    }
 
-    if (inComment || line.includes("<!--")) {
-      let kept = "";
-      let i = 0;
-      while (i < line.length) {
-        if (inComment) {
-          const close = line.indexOf("-->", i);
-          if (close < 0) { i = line.length; break; }
-          inComment = false;
-          i = close + 3;
-        } else {
-          const openAt = line.indexOf("<!--", i);
-          if (openAt < 0) { kept += line.slice(i); break; }
-          kept += line.slice(i, openAt);
-          inComment = true;
-          i = openAt + 4;
-        }
+    // Code spans first, so a `<!--` inside one opens nothing.
+    const blanked = blankCodeSpans(line, codePlaceholder);
+    let kept = "";
+    let original = "";
+    let at = 0;
+    while (at < blanked.length) {
+      if (inlineComment) {
+        const close = blanked.indexOf("-->", at);
+        if (close < 0) { at = blanked.length; break; }
+        inlineComment = false;
+        at = close + 3;
+        continue;
       }
-      line = kept;
+      const openAt = blanked.indexOf("<!--", at);
+      const opens = openAt >= 0 && closesInParagraph(blanked, i, openAt + 4);
+      const stop = opens ? openAt : blanked.length;
+      kept += blanked.slice(at, stop);
+      original += line.slice(at, stop);
+      if (!opens) break;
+      inlineComment = true;
+      at = openAt + 4;
     }
-    if (line.trim()) visit(blankCodeSpans(line, codePlaceholder), line);
+    inParagraph = !HEADING.test(body);
+    if (kept.trim()) visit(kept, original);
   }
+}
+
+// The last line of a `$$` block opening at `start`, or -1 when it is text:
+// the editor's `fencedMathLength`, which a blank line or the note's end stops.
+function mathBlockEnd(lines: readonly string[], start: number): number {
+  const first = quoteDepth(lines[start]).body.trim();
+  if (first.endsWith("$$") && first.slice(2, -2).trim()) return start;
+  for (let j = start + 1; j < lines.length; j++) {
+    const body = quoteDepth(lines[j]).body.trimEnd();
+    if (!body.trim()) return -1;
+    if (body.endsWith("$$")) return j;
+  }
+  return -1;
 }
 
 function contextOf(line: string): string {

@@ -35,6 +35,44 @@ describe("forEachProseLine", () => {
     expect(proseLines(md)).toEqual(["after"]);
   });
 
+  it("opens no comment from inside a code span", () => {
+    expect(proseLines("`<!--` [[a]]\n[[b]] `-->`")).toEqual([" ".repeat(6) + " [[a]]", "[[b]] " + " ".repeat(5)]);
+  });
+
+  it("reads fences and math inside a comment as comment text", () => {
+    expect(proseLines(["<!--", "```", "-->", "a", "```", "b"].join("\n"))).toEqual(["a"]);
+    expect(proseLines(["<!--", "$$", "-->", "a", "$$"].join("\n"))).toEqual(["a", "$$"]);
+  });
+
+  it("reads an unclosed or interrupting $$ as text, as the editor does", () => {
+    expect(proseLines(["$$", "a", "", "b", "$$"].join("\n"))).toEqual(["$$", "a", "b", "$$"]);
+    expect(proseLines(["$$", "a"].join("\n"))).toEqual(["$$", "a"]);
+    expect(proseLines(["text", "$$", "x", "$$"].join("\n"))).toEqual(["text", "$$", "x", "$$"]);
+    expect(proseLines(["$$ x $$", "a"].join("\n"))).toEqual(["a"]);
+  });
+
+  it("ends an inline comment with its paragraph, and leaves an unclosed one as text", () => {
+    expect(proseLines(["a <!-- b", "c --> d", "e"].join("\n"))).toEqual(["a ", " d", "e"]);
+    expect(proseLines(["a <!-- b", "", "c --> d"].join("\n"))).toEqual(["a <!-- b", "c --> d"]);
+    expect(proseLines(["a <!-- b", "`-->` c"].join("\n"))).toEqual(["a <!-- b", " ".repeat(5) + " c"]);
+  });
+
+  it("scans a paragraph of unclosed comment openers in linear time", () => {
+    const md = Array.from({ length: 40_000 }, () => "x <!-- y").join("\n");
+    const started = performance.now();
+    expect(proseLines(md)).toHaveLength(40_000);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it("closes a quoted fence when the quote ends", () => {
+    expect(proseLines(["> ```", "> code", "after"].join("\n"))).toEqual(["after"]);
+  });
+
+  it("reads a fence four spaces in as text outside a list", () => {
+    expect(proseLines(["    ```", "a"].join("\n"))).toEqual(["    ```", "a"]);
+    expect(proseLines(["- item", "", "      ```", "      code", "      ```", "b"].join("\n"))).toEqual(["- item", "b"]);
+  });
+
   it("blanks inline code spans, keeping columns", () => {
     expect(proseLines("a `[[x]]` b ``c ` [[y]]`` [[z]]")).toEqual([
       `a ${" ".repeat(7)} b ${" ".repeat(13)} [[z]]`,
