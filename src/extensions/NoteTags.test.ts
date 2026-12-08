@@ -3,7 +3,7 @@ import { Editor } from "@tiptap/core";
 import { Markdown } from "@tiptap/markdown";
 import { NotenStarterKit } from "./CodeSpanFence";
 import { createFastMarked } from "./fastMarkdownLexer";
-import { findTagSuggestionMatch } from "./NoteTagSuggestion";
+import { completeTag, findTagSuggestionMatch } from "./NoteTagSuggestion";
 import NoteTags, { noteTagsKey } from "./NoteTags";
 import { RawMarkdown } from "./RawMarkdown";
 import WikiLink from "./WikiLink";
@@ -84,5 +84,19 @@ describe("tag autocomplete matching", () => {
     expect(matchAtEnd("x `#tag`")).toBeNull();
     expect(matchAtEnd("x #**회의**")).toEqual({ range: { from: 3, to: 6 }, query: "회의", text: "#회의" });
     expect(matchAtEnd("x #1")).toMatchObject({ query: "1" });
+  });
+
+  it("replaces the whole tag when completing with the caret inside it", () => {
+    const editor = load("x #project and");
+    // Paragraph content starts at 1: "x #pro|ject".
+    const match = findTagSuggestionMatch({ $position: editor.state.doc.resolve(7) })!;
+    expect(match).toEqual({ range: { from: 3, to: 11 }, query: "pro", text: "#project" });
+    editor.view.dispatch(completeTag(editor.state, match.range, "Projects"));
+    expect(editor.state.doc.textContent).toBe("x #Projects and");
+
+    const atEnd = load("x #pro");
+    const end = findTagSuggestionMatch({ $position: atEnd.state.doc.resolve(7) })!;
+    atEnd.view.dispatch(completeTag(atEnd.state, end.range, "project"));
+    expect(atEnd.state.doc.textContent).toBe("x #project ");
   });
 });

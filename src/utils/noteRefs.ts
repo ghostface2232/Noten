@@ -30,6 +30,8 @@ const TAG_CHAR = String.raw`[\p{L}\p{M}\p{N}_/-]`;
 const TAG_START = String.raw`(?<!\S)#`;
 export const TAG_PATTERN = new RegExp(TAG_START + "(" + TAG_CHAR + "+)", "gu");
 export const TAG_SUGGESTION_PATTERN = new RegExp(TAG_PATTERN.source + "$", "u");
+/** The rest of a tag after a point inside it. */
+export const TAG_REST_PATTERN = new RegExp("^" + TAG_CHAR + "*", "u");
 const MARKDOWN_TAG_PATTERN = new RegExp(TAG_START + String.raw`((?:${TAG_CHAR}|\\_)+)`, "gu");
 
 export function normalizeTag(tag: string): string {

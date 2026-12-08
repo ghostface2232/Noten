@@ -1,9 +1,9 @@
 import { Extension } from "@tiptap/core";
 import type { ResolvedPos } from "@tiptap/pm/model";
-import { PluginKey } from "@tiptap/pm/state";
+import { PluginKey, type EditorState } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { fuzzyMatch } from "../utils/fuzzyMatch";
-import { TAG_SUGGESTION_PATTERN, type NoteTag } from "../utils/noteRefs";
+import { TAG_REST_PATTERN, TAG_SUGGESTION_PATTERN, type NoteTag } from "../utils/noteRefs";
 import { tagText } from "./NoteTags";
 import "../styles/slash-command.css";
 
@@ -14,9 +14,20 @@ export function findTagSuggestionMatch({ $position }: { $position: ResolvedPos }
   if (!parent.isTextblock || parent.type.spec.code || !nodeBefore?.isText) return null;
   if (nodeBefore.marks.some((mark) => mark.type.spec.code)) return null;
 
-  const match = TAG_SUGGESTION_PATTERN.exec(tagText(parent).slice(0, parentOffset));
+  const text = tagText(parent);
+  const match = TAG_SUGGESTION_PATTERN.exec(text.slice(0, parentOffset));
   if (!match || match.index + match[0].length !== parentOffset) return null;
-  return { range: { from: pos - match[0].length, to: pos }, query: match[1], text: match[0] };
+  // With the caret inside a tag, the range covers the whole tag, so
+  // completing replaces it rather than leaving its tail after the caret.
+  const rest = TAG_REST_PATTERN.exec(text.slice(parentOffset))![0];
+  return { range: { from: pos - match[0].length, to: pos + rest.length }, query: match[1], text: match[0] + rest };
+}
+
+/** Replaces the tag in `range` with `label`, adding a space unless one follows. */
+export function completeTag(state: EditorState, range: { from: number; to: number }, label: string) {
+  const next = state.doc.textBetween(range.to, Math.min(range.to + 1, state.doc.content.size));
+  const tail = next && /^\s/.test(next) ? "" : " ";
+  return state.tr.insertText("#" + label + tail, range.from, range.to);
 }
 
 function renderTagSuggestions() {
@@ -111,7 +122,7 @@ export default Extension.create({
         return matches.sort((a, b) => b.score - a.score).slice(0, 20).map(({ item }) => item);
       },
       command: ({ editor, range, props }) => {
-        editor.view.dispatch(editor.state.tr.insertText("#" + props.label + " ", range.from, range.to));
+        editor.view.dispatch(completeTag(editor.state, range, props.label));
       },
       render: renderTagSuggestions,
     })];
