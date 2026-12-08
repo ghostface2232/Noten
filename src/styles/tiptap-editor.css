@@ -1262,3 +1262,26 @@
     color: #666;
   }
 }
+/* Explicit colours: --editor-color-accent resolves to #0078d4 in both themes,
+   which on its own tint is 3.98:1 in light and 2.94:1 in dark. These keep
+   text at 4.5:1 or more on the editor background, at rest and on hover. */
+.ProseMirror .noten-tag {
+  color: #005a9e;
+  background-color: color-mix(in srgb, #0078d4 10%, transparent);
+  border-radius: 999px;
+  padding-inline: 0.2em;
+  cursor: pointer;
+}
+
+.ProseMirror .noten-tag:hover {
+  background-color: color-mix(in srgb, #0078d4 16%, transparent);
+}
+
+[data-theme="dark"] .ProseMirror .noten-tag {
+  color: #6cb6ff;
+  background-color: color-mix(in srgb, #6cb6ff 12%, transparent);
+}
+
+[data-theme="dark"] .ProseMirror .noten-tag:hover {
+  background-color: color-mix(in srgb, #6cb6ff 18%, transparent);
+}

@@ -37,6 +37,8 @@ import ImageDrop from "../extensions/ImageDrop";
 import { createImageNodeView, refreshImageNodeViewSources } from "../extensions/ImageView";
 import WikiLink from "../extensions/WikiLink";
 import WikiLinkSuggestion from "../extensions/WikiLinkSuggestion";
+import NoteTags from "../extensions/NoteTags";
+import NoteTagSuggestion from "../extensions/NoteTagSuggestion";
 import AnchorLink from "../extensions/AnchorLink";
 import TextContextMenu, {
   createTiptapTextContextMenuContext,
@@ -80,6 +82,7 @@ declare module "@tiptap/core" {
     markdownPaste: { keepFormatOnPaste: boolean };
     documentContext: { noteId: string | null; filePath: string | null };
     wikiLink: import("../extensions/WikiLink").WikiLinkStorage;
+    noteTags: import("../extensions/NoteTags").NoteTagsStorage;
     anchorLink: import("../extensions/AnchorLink").AnchorLinkStorage;
     linkPopoverShortcut: { trigger: () => boolean };
   }
@@ -798,6 +801,8 @@ const TiptapEditorBase = forwardRef<TiptapEditorHandle, TiptapEditorProps>(
         SlashCommands,
         WikiLink,
         WikiLinkSuggestion,
+        NoteTags,
+        NoteTagSuggestion,
         AnchorLink,
         ImageDrop,
         ImageFocusGuard,

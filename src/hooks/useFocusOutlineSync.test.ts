@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import { useFocusOutlineSync } from "./useFocusOutlineSync";
 import type { Settings } from "./useSettings";
 
@@ -123,21 +123,6 @@ describe("useFocusOutlineSync — non-transitions", () => {
     const h = mount({ outlinePanelOpen: false });
     h.set({ outlinePanelOpen: true });
     h.set({ outlinePanelOpen: false });
-    expect(updateSetting).not.toHaveBeenCalled();
-  });
-});
-
-describe("useFocusOutlineSync — outline toggle handler", () => {
-  it("toggles the outline when focus mode is off", () => {
-    const h = mount({ outlinePanelOpen: false });
-    act(() => h.result.current());
-    expect(updateSetting).toHaveBeenCalledWith("outlinePanelOpen", true);
-  });
-
-  it("is a no-op while focus mode is on — Ctrl+Shift+O must not reopen the outline mid-focus", () => {
-    const h = mount({ focusModeEnabled: true });
-    updateSetting.mockClear();
-    act(() => h.result.current());
     expect(updateSetting).not.toHaveBeenCalled();
   });
 });

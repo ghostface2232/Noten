@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Settings } from "./useSettings";
 
 interface FocusOutlineSyncParams {
@@ -25,10 +25,6 @@ interface FocusOutlineSyncParams {
  * on. Only real focus-mode transitions react — `outlinePanelOpen` changing
  * on its own must not re-trigger, and the async settings load is adopted
  * without being treated as a transition.
- *
- * Returns the outline toggle handler. While focus mode is on it is a no-op:
- * the outline is part of the chrome focus mode hides, so the Ctrl+Shift+O
- * shortcut must not reopen it mid-focus.
  */
 export function useFocusOutlineSync({
   settingsLoaded,
@@ -36,7 +32,7 @@ export function useFocusOutlineSync({
   outlinePanelOpen,
   outlineOpenBeforeFocus,
   updateSetting,
-}: FocusOutlineSyncParams): () => void {
+}: FocusOutlineSyncParams): void {
   // null until the first loaded value arrives from disk.
   const prevFocusModeRef = useRef<boolean | null>(null);
   useEffect(() => {
@@ -67,9 +63,4 @@ export function useFocusOutlineSync({
       void updateSetting("outlinePanelOpen", true);
     }
   }, [settingsLoaded, focusModeEnabled, outlinePanelOpen, outlineOpenBeforeFocus, updateSetting]);
-
-  return useCallback(() => {
-    if (focusModeEnabled) return;
-    void updateSetting("outlinePanelOpen", !outlinePanelOpen);
-  }, [focusModeEnabled, outlinePanelOpen, updateSetting]);
 }

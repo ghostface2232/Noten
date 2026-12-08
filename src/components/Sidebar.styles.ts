@@ -115,6 +115,9 @@ export const useStyles = makeStyles({
     fontSize: "13px",
     gap: "5px",
     minHeight: "32px",
+    // The same weight as the entry row that opens this view, so the label
+    // does not change weight as the view slides in.
+    fontWeight: 500,
     marginBottom: "2px",
     // Side margins inset the header into a contained pill aligned with the
     // note rows. The header has no scrollbar gutter of its own, so it uses the

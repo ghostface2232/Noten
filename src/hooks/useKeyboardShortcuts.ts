@@ -48,6 +48,7 @@ export interface UseKeyboardShortcutsParams {
   onImportFile: () => void;
   onToggleOutline: () => void;
   onToggleFocusMode: () => void;
+  onOpenPalette: (mode: "notes" | "commands") => void;
 }
 
 export function useKeyboardShortcuts({
@@ -62,6 +63,7 @@ export function useKeyboardShortcuts({
   onImportFile,
   onToggleOutline,
   onToggleFocusMode,
+  onOpenPalette,
 }: UseKeyboardShortcutsParams) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -104,7 +106,14 @@ export function useKeyboardShortcuts({
       if ((ctrl && key === "r" && !sidebarFocused) || (ctrl && e.shiftKey && key === "r")) { e.preventDefault(); return; }
       if (e.key === "F5" || e.key === "F12" || e.key === "F7") { e.preventDefault(); return; }
       if (ctrl && e.shiftKey && (key === "i" || key === "j" || key === "c")) { e.preventDefault(); return; }
-      if (ctrl && (key === "p" || key === "u")) { e.preventDefault(); return; }
+      if (ctrl && key === "u") { e.preventDefault(); return; }
+      // Ctrl+P is the WebView's print. Inside a dialog it only stays blocked:
+      // the palette switches its own mode, and Settings must not open it.
+      if (ctrl && !e.altKey && key === "p") {
+        e.preventDefault();
+        if (!isDialogTarget(e.target)) onOpenPalette(e.shiftKey ? "commands" : "notes");
+        return;
+      }
       if (ctrl && (key === "=" || key === "+" || key === "-" || key === "0")) { e.preventDefault(); return; }
       if (ctrl && (e.key === "Add" || e.key === "Subtract")) { e.preventDefault(); return; }
       // Ctrl+S has no action — autosave persists every ~1s — but is swallowed so
@@ -112,6 +121,9 @@ export function useKeyboardShortcuts({
       if (ctrl && !e.shiftKey && key === "s") { e.preventDefault(); return; }
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); return; }
       if (e.key === "BrowserBack" || e.key === "BrowserForward") { e.preventDefault(); return; }
+      // The palette's input is a text field outside the editor: once the
+      // WebView keys above are blocked, no app shortcut below may act behind it.
+      if (shortcutTargetElement(e.target)?.closest("[data-command-palette]")) return;
 
       // F8 (bare — Ctrl/Shift/Alt+F8 are different chords) toggles focus mode
       // globally (editor focus not required), but is ignored while a modal
@@ -185,6 +197,7 @@ export function useKeyboardShortcuts({
     onFocusDocSearch,
     onImportFile,
     onNewNote,
+    onOpenPalette,
     onToggleFocusMode,
     onToggleOutline,
     setDocGoToLineOpen,

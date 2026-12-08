@@ -24,7 +24,7 @@ import { getCurrentMarkdown, useFileSystem } from "./hooks/useFileSystem";
 import { saveManifest, flushPersistence, sortNotes, useNotesLoader, getNotesDir, getDefaultNotesDir, setNotesDir, restoreNotesDir, resetNotesDir, migrationInProgress, setMigrationInProgress } from "./hooks/useNotesLoader";
 import { useAutoSave, type FlushResult } from "./hooks/useAutoSave";
 import { useNoteGroups } from "./hooks/useNoteGroups";
-import { useSettings, type ParagraphSpacing } from "./hooks/useSettings";
+import { useSettings, type ParagraphSpacing, type SidePanelTab } from "./hooks/useSettings";
 
 import {
   TiptapEditor,
@@ -37,6 +37,12 @@ import { useStyles as useSidebarStyles } from "./components/Sidebar.styles";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { OutlinePanel } from "./components/OutlinePanel";
 import { StatusBar } from "./components/StatusBar";
+import { CommandPalette } from "./components/CommandPalette";
+import { BacklinksPanel } from "./components/BacklinksPanel";
+import { SidePanelTabs } from "./components/SidePanelTabs";
+import { collectTags, findBacklinks, NoteRefIndex, type Backlink, type NoteTag } from "./utils/noteRefs";
+import type { PaletteCommand } from "./utils/paletteItems";
+import { openNewWindow } from "./utils/newWindow";
 import { clampOutlinePos, OUTLINE_PANEL_WIDTH } from "./utils/outline";
 import { animateScrollTop } from "./utils/scrollAnimation";
 
@@ -52,6 +58,8 @@ const EDITOR_NOTICE_MS = 1100;
 const FATAL_NOTICE_MS = 6000;
 const FATAL_NOTICE_THROTTLE_MS = 30_000;
 const FAILED_SAVE_RETRY_MS = 15_000;
+// One array, so the memoized backlinks panel does not commit on every render.
+const NO_BACKLINKS: Backlink[] = [];
 
 /** Which notice a fatal error shows. Grouped by what the user can act on —
  *  the code and the cause go to crash.log, not to a transient notice. */
@@ -321,6 +329,10 @@ function App() {
   const activeFloatingEditorControl: FloatingEditorControl = docSearchOpen ? "search" : docGoToLineOpen ? "goto" : null;
   const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
+  // The palette's opening query ("" notes, ">" commands); null while closed.
+  // `request` renews on every open, so asking for the palette while it is
+  // already open still resets it and takes focus back.
+  const [paletteState, setPaletteState] = useState<{ query: string; request: number } | null>(null);
   const [notesDirConflict, setNotesDirConflict] = useState<NotesDirConflictDialogState | null>(null);
   // Filled in below, once useAutoSave exists. The updater's quiet install
   // ends the process without a close event, so this is the last chance to get
@@ -726,6 +738,23 @@ function App() {
     tiptapEditor?.storage.offscreenBlocks.remeasure();
   }, [tiptapEditor, settings.fontFamily]);
 
+  // Opens a note by id, expanding its collapsed group so the sidebar shows it.
+  // The index is taken from the list switchDocument reads at call time: a
+  // closure's `docs` can predate a re-sort (the wiki-link storage is updated
+  // in an effect), and its index would open a different note. Reading refs
+  // also keeps the callback's identity stable for memoized panels.
+  const navigateActionsRef = useRef({ toggleGroupCollapsed: noteGroups.toggleGroupCollapsed, switchDocument: fs.switchDocument });
+  navigateActionsRef.current = { toggleGroupCollapsed: noteGroups.toggleGroupCollapsed, switchDocument: fs.switchDocument };
+  const handleNavigateToDoc = useCallback((docId: string) => {
+    const idx = docsRef.current.findIndex((doc) => doc.id === docId);
+    if (idx < 0) return;
+    const targetGroup = groupsRef.current.find((g) => g.noteIds.includes(docId));
+    if (targetGroup?.collapsed) {
+      navigateActionsRef.current.toggleGroupCollapsed(targetGroup.id);
+    }
+    void navigateActionsRef.current.switchDocument(idx);
+  }, []);
+
   // Wiki-link decorations depend on the live docs list and callbacks.
   useEffect(() => {
     if (!tiptapEditor?.storage.wikiLink) return;
@@ -734,22 +763,14 @@ function App() {
     storage.groups = groups;
     storage.locale = locale;
     storage.activeNoteId = docs[activeIndex]?.id ?? null;
-    storage.navigateToDoc = (docId: string) => {
-      const idx = docs.findIndex((doc) => doc.id === docId);
-      if (idx < 0) return;
-      const targetGroup = groups.find((g) => g.noteIds.includes(docId));
-      if (targetGroup?.collapsed) {
-        noteGroups.toggleGroupCollapsed(targetGroup.id);
-      }
-      void fs.switchDocument(idx);
-    };
+    storage.navigateToDoc = handleNavigateToDoc;
     storage.createNoteWithTitle = (title: string) => fs.createNoteWithTitle(title);
     const refreshSignature = `${wikiDocIndexSignature}\u0002${locale}`;
     if (lastWikiRefreshSignatureRef.current !== refreshSignature) {
       lastWikiRefreshSignatureRef.current = refreshSignature;
       refreshWikiLinkDecorations(tiptapEditor);
     }
-  }, [tiptapEditor, docs, activeIndex, locale, groups, noteGroups.toggleGroupCollapsed, fs.switchDocument, fs.createNoteWithTitle, wikiDocIndexSignature]);
+  }, [tiptapEditor, docs, activeIndex, locale, groups, handleNavigateToDoc, fs.createNoteWithTitle, wikiDocIndexSignature]);
 
   // Most upstream mutations (autosave, rename, pin, color, etc.) already sort
   // via sortAndPersistDocs / doSave. But several setDocs sites outside the
@@ -1210,13 +1231,32 @@ function App() {
   // (focus mode closes the outline and restores it on exit, the toggle is
   // inert mid-focus) — useFocusOutlineSync owns that coupling.
   const { outlinePanelOpen, focusModeEnabled } = settings;
-  const handleToggleOutline = useFocusOutlineSync({
+  useFocusOutlineSync({
     settingsLoaded,
     focusModeEnabled,
     outlinePanelOpen,
     outlineOpenBeforeFocus: settings.outlineOpenBeforeFocus,
     updateSetting,
   });
+
+  // The right-hand panel shows one view at a time. Asking for the view it
+  // already shows closes it; asking for the other switches to it. Inert in
+  // focus mode, like the outline toggle, since the panel is chrome it hides.
+  const { sidePanelTab } = settings;
+  const handleToggleSidePanel = useCallback((tab: SidePanelTab) => {
+    if (focusModeEnabled) return;
+    if (outlinePanelOpen && sidePanelTab === tab) {
+      void updateSetting("outlinePanelOpen", false);
+      return;
+    }
+    if (sidePanelTab !== tab) void updateSetting("sidePanelTab", tab);
+    if (!outlinePanelOpen) void updateSetting("outlinePanelOpen", true);
+  }, [focusModeEnabled, outlinePanelOpen, sidePanelTab, updateSetting]);
+  const handleToggleOutline = useCallback(() => handleToggleSidePanel("outline"), [handleToggleSidePanel]);
+  const handleToggleBacklinks = useCallback(() => handleToggleSidePanel("backlinks"), [handleToggleSidePanel]);
+  const handleSidePanelTabChange = useCallback((tab: SidePanelTab) => {
+    void updateSetting("sidePanelTab", tab);
+  }, [updateSetting]);
 
   // Transient editor notice (focus-mode toggle, broken anchor link). The
   // aria-live region stays mounted (visibility travels via opacity) so screen
@@ -1427,6 +1467,120 @@ function App() {
     };
   }, [tiptapEditor, handleOutlineJump, showEditorNotice, locale]);
 
+  // Backlinks are worked out only while the panel is open. The index rescans
+  // a note only when its body changed, so the autosave that renews `docs`
+  // every second of typing costs one note, not the library.
+  // An unchanged result keeps its identity, so the memoized panels do not
+  // commit again on every autosave: a commit while the editor has focus walks
+  // the editor's whole DOM (see src/components/AGENTS.md).
+  const noteRefIndexRef = useRef<NoteRefIndex | null>(null);
+  const getTags = useMemo(() => {
+    let tags: NoteTag[] | undefined;
+    return () => {
+      if (tags) return tags;
+      const index = (noteRefIndexRef.current ??= new NoteRefIndex());
+      index.retain(docs);
+      return (tags = collectTags(docs, (doc) => index.refsOf(doc)));
+    };
+  }, [docs]);
+  const handleOpenTag = useCallback((tag: string) => {
+    setSidebarOpen(true);
+    setSidebarSearchOpen(true);
+    setSidebarSearchQuery("#" + tag);
+  }, []);
+  useEffect(() => {
+    const storage = tiptapEditor?.storage.noteTags;
+    if (!storage) return;
+    storage.getTags = getTags;
+    storage.onTagClick = handleOpenTag;
+  }, [tiptapEditor, getTags, handleOpenTag]);
+
+  const lastBacklinksRef = useRef<{ signature: string; value: Backlink[] } | null>(null);
+  const backlinks = useMemo(() => {
+    if (!outlinePanelOpen || !activeDoc) return null;
+    const index = (noteRefIndexRef.current ??= new NoteRefIndex());
+    index.retain(docs);
+    const value = findBacklinks(activeDoc, docs, groups, (doc) => index.refsOf(doc));
+    const signature = JSON.stringify(value);
+    if (lastBacklinksRef.current?.signature === signature) return lastBacklinksRef.current.value;
+    lastBacklinksRef.current = { signature, value };
+    return value;
+  }, [outlinePanelOpen, activeDoc, docs, groups]);
+  const backlinkCount = backlinks ? backlinks.length : null;
+  const sidePanelHeading = useMemo(() => (
+    <SidePanelTabs
+      tab={sidePanelTab}
+      locale={locale}
+      backlinkCount={backlinkCount}
+      onTabChange={handleSidePanelTabChange}
+    />
+  ), [sidePanelTab, locale, backlinkCount, handleSidePanelTabChange]);
+
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarOpen((o) => {
+      if (o) { setSidebarSearchOpen(false); setSidebarSearchQuery(""); }
+      return !o;
+    });
+  }, []);
+
+  const handleOpenPalette = useCallback((mode: "notes" | "commands") => {
+    setPaletteState((prev) => ({ query: mode === "commands" ? ">" : "", request: (prev?.request ?? 0) + 1 }));
+  }, []);
+  const handleClosePalette = useCallback(() => setPaletteState(null), []);
+
+  // A note created from the palette is opened once its commit reaches `docs`;
+  // createNoteWithTitle provisions it without switching to it. If the user
+  // opened another note meanwhile, the new one is left where it is.
+  const activeNoteId = activeDoc?.id ?? null;
+  const [pendingOpen, setPendingOpen] = useState<{ noteId: string; from: string | null } | null>(null);
+  useEffect(() => {
+    if (!pendingOpen) return;
+    if (activeNoteId !== pendingOpen.from) {
+      setPendingOpen(null);
+      return;
+    }
+    if (!docs.some((doc) => doc.id === pendingOpen.noteId)) return;
+    setPendingOpen(null);
+    handleNavigateToDoc(pendingOpen.noteId);
+  }, [pendingOpen, activeNoteId, docs, handleNavigateToDoc]);
+  const handleCreateNoteFromPalette = useCallback((title: string) => {
+    const from = docsRef.current[activeIndexRef.current]?.id ?? null;
+    void fs.createNoteWithTitle(title).then((noteId) => {
+      if (noteId) setPendingOpen({ noteId, from });
+    });
+  }, [fs.createNoteWithTitle]);
+
+  const paletteCommands = useMemo((): PaletteCommand[] => [
+    { id: "new-note", label: t("menu.newDoc", locale), shortcut: "Ctrl+N", run: () => { void fs.newNote(); } },
+    { id: "new-window", label: t("menu.newWindow", locale), shortcut: "Ctrl+Shift+N", run: openNewWindow },
+    { id: "import", label: t("palette.cmd.import", locale), shortcut: "Ctrl+O", run: fs.importFile },
+    {
+      id: "search-notes",
+      label: t("palette.cmd.searchNotes", locale),
+      run: () => { setSidebarOpen(true); setSidebarSearchOpen(true); },
+    },
+    { id: "find", label: t("palette.cmd.find", locale), shortcut: "Ctrl+F", run: handleOpenSearch },
+    {
+      id: "replace",
+      label: t("palette.cmd.replace", locale),
+      shortcut: "Ctrl+H",
+      run: () => { setDocGoToLineOpen(false); setDocSearchOpen(true); setDocSearchReplace(true); },
+    },
+    { id: "go-to-line", label: t("palette.cmd.goToLine", locale), shortcut: "Ctrl+G", run: handleOpenGoToLine },
+    { id: "toggle-outline", label: t("palette.cmd.toggleOutline", locale), shortcut: "Ctrl+Shift+O", run: handleToggleOutline },
+    { id: "toggle-backlinks", label: t("palette.cmd.toggleBacklinks", locale), run: handleToggleBacklinks },
+    { id: "toggle-focus", label: t("palette.cmd.toggleFocusMode", locale), shortcut: "F8", run: handleToggleFocusMode },
+    { id: "toggle-sidebar", label: t("palette.cmd.toggleSidebar", locale), run: handleToggleSidebar },
+    { id: "toggle-theme", label: t(isDarkMode ? "menu.lightMode" : "menu.darkMode", locale), run: handleToggleTheme },
+    { id: "export-md", label: t("palette.cmd.exportMd", locale), run: handleExportMd },
+    { id: "export-pdf", label: t("palette.cmd.exportPdf", locale), run: handleExportPdf },
+    { id: "settings", label: t("menu.settings", locale), run: handleOpenSettings },
+  ], [
+    locale, isDarkMode, fs.newNote, fs.importFile, handleOpenSearch, handleOpenGoToLine,
+    handleToggleOutline, handleToggleBacklinks, handleToggleFocusMode, handleToggleSidebar, handleToggleTheme,
+    handleExportMd, handleExportPdf, handleOpenSettings,
+  ]);
+
   useKeyboardShortcuts({
     tiptapRef,
     docSearchOpen,
@@ -1439,6 +1593,7 @@ function App() {
     onImportFile: fs.importFile,
     onToggleOutline: handleToggleOutline,
     onToggleFocusMode: handleToggleFocusMode,
+    onOpenPalette: handleOpenPalette,
   });
 
   useEffect(() => {
@@ -1722,12 +1877,7 @@ function App() {
                 </span>
               }
               className={styles.sidebarToggleBtn}
-              onClick={() => {
-                setSidebarOpen((o) => {
-                  if (o) { setSidebarSearchOpen(false); setSidebarSearchQuery(""); }
-                  return !o;
-                });
-              }}
+              onClick={handleToggleSidebar}
             />
           </div>
 
@@ -1925,7 +2075,7 @@ function App() {
                   onBarHeight={handleBarHeight}
                   onOpenSearch={handleOpenSearch}
                   onOpenGoToLine={handleOpenGoToLine}
-                  outlineOpen={settings.outlinePanelOpen}
+                  outlineOpen={settings.outlinePanelOpen && sidePanelTab === "outline"}
                   onToggleOutline={handleToggleOutline}
                 />
               </div>
@@ -1982,14 +2132,26 @@ function App() {
               )}
               aria-hidden={!settings.outlinePanelOpen}
             >
-              <OutlinePanel
-                editor={noteEditor}
-                locale={locale}
-                open={settings.outlinePanelOpen}
-                docKey={activeDoc?.id ?? null}
-                onClose={handleCloseOutline}
-                onNavigate={handleOutlineJump}
-              />
+              {sidePanelTab === "backlinks" ? (
+                <BacklinksPanel
+                  editor={noteEditor}
+                  locale={locale}
+                  backlinks={backlinks ?? NO_BACKLINKS}
+                  heading={sidePanelHeading}
+                  onClose={handleCloseOutline}
+                  onOpenNote={handleNavigateToDoc}
+                />
+              ) : (
+                <OutlinePanel
+                  editor={noteEditor}
+                  locale={locale}
+                  open={settings.outlinePanelOpen}
+                  docKey={activeDoc?.id ?? null}
+                  heading={sidePanelHeading}
+                  onClose={handleCloseOutline}
+                  onNavigate={handleOutlineJump}
+                />
+              )}
             </div>
             </div>
 
@@ -2128,6 +2290,20 @@ function App() {
         onRestartApp={updater.restartApp}
       />
       <div id="portal-root" />
+      <CommandPalette
+        open={paletteState !== null}
+        initialQuery={paletteState?.query ?? ""}
+        openRequest={paletteState?.request ?? 0}
+        locale={locale}
+        docs={docs}
+        activeNoteId={activeDoc?.id ?? null}
+        commands={paletteCommands}
+        getTags={getTags}
+        onClose={handleClosePalette}
+        onOpenNote={handleNavigateToDoc}
+        onCreateNote={handleCreateNoteFromPalette}
+        onOpenTag={handleOpenTag}
+      />
     </FluentProvider>
   );
 }

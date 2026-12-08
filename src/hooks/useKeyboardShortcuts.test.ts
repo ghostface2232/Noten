@@ -26,6 +26,7 @@ function makeParams(): UseKeyboardShortcutsParams {
     onImportFile: vi.fn(),
     onToggleOutline: vi.fn(),
     onToggleFocusMode: vi.fn(),
+    onOpenPalette: vi.fn(),
   };
 }
 
@@ -235,12 +236,44 @@ describe("useKeyboardShortcuts — v0.3.0 toggles (Ctrl+Shift+O, F8)", () => {
     expect(params.setDocGoToLineOpen).not.toHaveBeenCalled();
   });
 
-  it("keeps Ctrl+P blocked (reserved for the future quick switcher)", () => {
+  it("opens the palette on Ctrl+P (notes) and Ctrl+Shift+P (commands), blocking print", () => {
     const params = makeParams();
     renderHook(() => useKeyboardShortcuts(params));
-    expect(press(plainEl, { key: "p", ctrlKey: true })).toBe(true);
-    expect(params.onToggleOutline).not.toHaveBeenCalled();
-    expect(params.onToggleFocusMode).not.toHaveBeenCalled();
+    expect(press(editorEl.querySelector("p")!, { key: "p", ctrlKey: true })).toBe(true);
+    expect(press(plainEl, { key: "P", ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(params.onOpenPalette).toHaveBeenNthCalledWith(1, "notes");
+    expect(params.onOpenPalette).toHaveBeenNthCalledWith(2, "commands");
+  });
+
+  it("keeps Ctrl+P blocked but closed to the palette inside a dialog", () => {
+    const params = makeParams();
+    renderHook(() => useKeyboardShortcuts(params));
+    expect(press(dialogChild, { key: "p", ctrlKey: true })).toBe(true);
+    expect(params.onOpenPalette).not.toHaveBeenCalled();
+  });
+
+  it("lets no app shortcut act behind the open palette, while still blocking WebView keys", () => {
+    const params = makeParams();
+    renderHook(() => useKeyboardShortcuts(params));
+    const palette = document.createElement("div");
+    palette.setAttribute("data-command-palette", "");
+    const field = document.createElement("input");
+    palette.appendChild(field);
+    document.body.appendChild(palette);
+    try {
+      expect(press(field, { key: "n", ctrlKey: true })).toBe(false);
+      expect(press(field, { key: "f", ctrlKey: true })).toBe(false);
+      expect(press(field, { key: "F8" })).toBe(false);
+      expect(press(field, { key: "F5" })).toBe(true);
+      expect(press(field, { key: "s", ctrlKey: true })).toBe(true);
+      expect(press(field, { key: "=", ctrlKey: true })).toBe(true);
+      expect(press(field, { key: "ArrowLeft", altKey: true })).toBe(true);
+      expect(params.onNewNote).not.toHaveBeenCalled();
+      expect(params.setDocSearchOpen).not.toHaveBeenCalled();
+      expect(params.onToggleFocusMode).not.toHaveBeenCalled();
+    } finally {
+      palette.remove();
+    }
   });
 });
 

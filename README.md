@@ -22,8 +22,11 @@ Download `noten-setup.exe` from [GitHub Releases](https://github.com/ghostface22
 ## Features
 - **WYSIWYM Markdown editor** - A persistent Tiptap surface that becomes editable when a document is ready, backed by Markdown on disk
 - **Local-first autosave** - Notes stay on disk and save automatically; choose the app directory or a local/cloud-synced folder
+- **Command palette** - `Ctrl+P` jumps to any note by fuzzy title match, including Korean initial consonants (`ㅎㅇㄹ` finds 회의록), or creates a new note; `Ctrl+Shift+P` (or `>`) runs app commands
 - **Slash commands** - Type `/` to insert headings, lists, code blocks, images, tables, Mermaid diagrams, and more
 - **Wiki links** - Type `[[` to link or create notes; links keep following notes when they are renamed
+- **Backlinks** - The Backlinks tab in the right-hand panel lists every note with a wiki link to the current one, showing the line where each link appears
+- **Inline tags** - Type `#tag` in a note and click it to filter the sidebar; search by tag with `#` in the command palette, or filter by `#project` to include nested tags like `#project/alpha`
 - **Anchor links** - Link to a heading in the same note with `[text](#heading-slug)`; typing `#` in the link editor suggests headings, additional `#` characters filter by heading depth, clicking jumps to the target, and a broken target shows a notice
 - **Table of contents** - Toggleable heading outline panel with click-to-jump, current-heading highlight, and keyboard navigation
 - **Focus mode** - Dim everything except the block you are writing, with the editor chrome tucked away
@@ -64,6 +67,8 @@ Download `noten-setup.exe` from [GitHub Releases](https://github.com/ghostface22
 | Action | Shortcut |
 |---|---|
 | New note | `Ctrl+N` |
+| Go to note / create note | `Ctrl+P` |
+| Run a command | `Ctrl+Shift+P` |
 | New window | `Ctrl+Shift+N` |
 | Import Markdown/text files | `Ctrl+O` |
 | Show toolbar / status bar | `Click editor` / scroll up / top of document |

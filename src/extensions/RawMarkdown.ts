@@ -95,6 +95,28 @@ function* syntaxInPlainText(text: string): Generator<[index: number, source: str
   }
 }
 
+/**
+ * The inline math spans this tokenizer reads in one line of Markdown, for
+ * readers that scan saved notes without lexing them. Linear like
+ * `syntaxInPlainText`: a `$` an earlier attempt read past is not retried.
+ */
+export function* inlineMathSpans(text: string): Generator<[from: number, to: number]> {
+  let attemptedUntil = 0;
+  for (let index = text.indexOf("$"); index >= 0; index = text.indexOf("$", index + 1)) {
+    if (index < attemptedUntil && text[index + 1] !== "$") continue;
+    let backslashes = 0;
+    while (text[index - 1 - backslashes] === "\\") backslashes += 1;
+    if (backslashes % 2 === 1) continue;
+    const source = readHere(INLINE_MATH_HERE, text, index);
+    if (source && readsAsMath(source)) {
+      yield [index, index + source.length];
+      index += source.length - 1;
+    } else {
+      attemptedUntil = Math.max(attemptedUntil, mathBodyEnd(text, index));
+    }
+  }
+}
+
 // `$` is also an ordinary character, and this tokenizer runs before the ones for
 // code spans, links and emphasis. A match that would cut across one of those is
 // not math: `$HOME and [a$](u)` and `$a **b$ c**` keep their link and bold.

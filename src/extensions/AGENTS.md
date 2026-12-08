@@ -47,6 +47,11 @@ Chromium's per-keystroke and per-IME-composition cost grows with the whole conte
 - `customName` on a document means the user manually renamed it; auto-title derivation is permanently disabled for that document.
 - A target is written exactly as it is read. The tokenizer takes it raw, so the mark sets `code: true`, which exempts its text from the serializer's escaping and entity encoding; rename's `[[Old]]` rewrite relies on the file holding the plain title. `undoSavedEscaping` repairs targets saved before this, which gained a layer of backslashes or `&amp;` per save.
 
+## Tags
+
+- A tag starts with `#` at the start of a line or textblock, or after whitespace. It contains Unicode letters, marks, numbers, underscores, slashes and hyphens, with at least one letter. Trailing slashes and hyphens are excluded. Compare tags case-insensitively after NFC. A filter for `project` includes `project/alpha`.
+- The Markdown index and editor decorations must agree on tag recognition. Share the matcher in `src/utils/noteRefs.ts`. The index reads prose, masks wiki links and inline math, decodes saved `\_` inside tags, and drops emphasis delimiters before matching, since the editor joins text across marks (`#**a**` is the tag `a`). The editor masks code-like marks and inline atoms, skips code textblocks and treats hard breaks as spaces. Tags are decorations, so their Markdown stays plain text. On edits, remap the decoration set and rescan only touched textblocks, including code-mark changes.
+
 ## Images
 
 - Image sources are note-local relative asset paths (`.assets/<noteId>/<hash>.<ext>`) on insert, replace, drop, and paste. Legacy base64 is still accepted (`allowBase64: true`) and migrated on startup once per notes directory.

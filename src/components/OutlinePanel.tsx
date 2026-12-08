@@ -1,104 +1,17 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
-import { Button, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Tooltip, mergeClasses } from "@fluentui/react-components";
 import { DismissRegular } from "@fluentui/react-icons";
 import type { Editor } from "@tiptap/react";
 import { t } from "../i18n";
 import type { Locale } from "../hooks/useSettings";
-import { pressableButton } from "../styles/interactions";
+import { useSidePanelStyles as useStyles } from "./SidePanel.styles";
 import {
   activeHeadingIndex,
   extractHeadings,
   headingsSignature,
   outlineIndentDepth,
-  OUTLINE_PANEL_WIDTH,
   type OutlineHeading,
 } from "../utils/outline";
-
-const useStyles = makeStyles({
-  panel: {
-    width: `${OUTLINE_PANEL_WIDTH}px`,
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    borderLeft: `1px solid ${tokens.colorNeutralStroke2}`,
-    backgroundColor: tokens.colorNeutralBackground1,
-    userSelect: "none",
-  },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexShrink: 0,
-    padding: "12px 8px 10px 16px",
-  },
-  // A step above the 13px list items so the title reads as a panel heading.
-  title: {
-    fontSize: "14px",
-    fontWeight: 600,
-    color: tokens.colorNeutralForeground1,
-  },
-  closeBtn: {
-    minWidth: "24px",
-    height: "24px",
-    padding: "0",
-    borderRadius: "6px",
-    border: "none",
-    ...pressableButton,
-  },
-  list: {
-    flex: 1,
-    overflowY: "auto",
-    overflowX: "hidden",
-    margin: 0,
-    padding: "0 8px 12px",
-    listStyleType: "none",
-  },
-  item: {
-    display: "block",
-    width: "100%",
-    textAlign: "left",
-    border: "none",
-    borderRadius: "6px",
-    backgroundColor: "transparent",
-    fontSize: "13px",
-    lineHeight: "20px",
-    fontFamily: "inherit",
-    padding: "4px 8px",
-    color: tokens.colorNeutralForeground2,
-    cursor: "pointer",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    ...pressableButton,
-    ":hover": {
-      backgroundColor: tokens.colorSubtleBackgroundHover,
-      color: tokens.colorNeutralForeground1,
-    },
-  },
-  itemActive: {
-    backgroundColor: tokens.colorSubtleBackgroundSelected,
-    color: tokens.colorNeutralForeground1,
-    fontWeight: 500,
-    ":hover": {
-      backgroundColor: tokens.colorSubtleBackgroundSelected,
-    },
-  },
-  itemUntitled: {
-    fontStyle: "italic",
-    color: tokens.colorNeutralForeground4,
-  },
-  // Anchored at a fixed offset from the panel top — vertical centering would
-  // drift as the status bar shows/hides with scroll and changes panel height.
-  empty: {
-    display: "flex",
-    justifyContent: "center",
-    textAlign: "center",
-    fontSize: "12px",
-    color: tokens.colorNeutralForeground3,
-    padding: "96px 16px 0",
-  },
-});
 
 /**
  * Heading list derived from the live document. Follows the StatusBar
@@ -175,12 +88,14 @@ export interface OutlinePanelProps {
   open: boolean;
   /** Active note id — recomputes the outline on note switch (see useOutline). */
   docKey: string | null;
+  /** The header's left side; the panel's tabs, or its title when omitted. */
+  heading?: ReactNode;
   onClose: () => void;
   /** Jump to a heading pos — chrome lock, selection, and scroll live in App. */
   onNavigate: (pos: number) => void;
 }
 
-function OutlinePanelImpl({ editor, locale, open, docKey, onClose, onNavigate }: OutlinePanelProps) {
+function OutlinePanelImpl({ editor, locale, open, docKey, heading, onClose, onNavigate }: OutlinePanelProps) {
   const styles = useStyles();
   const i = (key: Parameters<typeof t>[0]) => t(key, locale);
   const { headings, activeIndex } = useOutline(editor, docKey, open);
@@ -228,14 +143,14 @@ function OutlinePanelImpl({ editor, locale, open, docKey, onClose, onNavigate }:
       onKeyDown={handlePanelKeyDown}
     >
       <div className={styles.header}>
-        <span className={styles.title}>{i("outline.title")}</span>
-        <Tooltip content={i("outline.close")} relationship="label">
+        {heading ?? <span className={styles.title}>{i("outline.title")}</span>}
+        <Tooltip content={i("sidePanel.close")} relationship="label">
           <Button
             appearance="subtle"
-            icon={<DismissRegular />}
+            icon={<DismissRegular fontSize={16} />}
             className={styles.closeBtn}
             onClick={close}
-            aria-label={i("outline.close")}
+            aria-label={i("sidePanel.close")}
           />
         </Tooltip>
       </div>
