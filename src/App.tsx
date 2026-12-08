@@ -1529,16 +1529,24 @@ function App() {
   const handleClosePalette = useCallback(() => setPaletteState(null), []);
 
   // A note created from the palette is opened once its commit reaches `docs`;
-  // createNoteWithTitle provisions it without switching to it.
-  const [pendingOpenNoteId, setPendingOpenNoteId] = useState<string | null>(null);
+  // createNoteWithTitle provisions it without switching to it. If the user
+  // opened another note meanwhile, the new one is left where it is.
+  const activeNoteId = activeDoc?.id ?? null;
+  const [pendingOpen, setPendingOpen] = useState<{ noteId: string; from: string | null } | null>(null);
   useEffect(() => {
-    if (!pendingOpenNoteId || !docs.some((doc) => doc.id === pendingOpenNoteId)) return;
-    setPendingOpenNoteId(null);
-    handleNavigateToDoc(pendingOpenNoteId);
-  }, [pendingOpenNoteId, docs, handleNavigateToDoc]);
+    if (!pendingOpen) return;
+    if (activeNoteId !== pendingOpen.from) {
+      setPendingOpen(null);
+      return;
+    }
+    if (!docs.some((doc) => doc.id === pendingOpen.noteId)) return;
+    setPendingOpen(null);
+    handleNavigateToDoc(pendingOpen.noteId);
+  }, [pendingOpen, activeNoteId, docs, handleNavigateToDoc]);
   const handleCreateNoteFromPalette = useCallback((title: string) => {
-    void fs.createNoteWithTitle(title).then((id) => {
-      if (id) setPendingOpenNoteId(id);
+    const from = docsRef.current[activeIndexRef.current]?.id ?? null;
+    void fs.createNoteWithTitle(title).then((noteId) => {
+      if (noteId) setPendingOpen({ noteId, from });
     });
   }, [fs.createNoteWithTitle]);
 
