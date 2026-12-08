@@ -17,6 +17,7 @@ export type WordWrap = "word" | "char";
 export type ParagraphSpacing = 0 | 10 | 20 | 30 | 40 | 50;
 export type GroupLayout = "groups-first" | "mixed";
 export type FontFamily = "sans" | "serif";
+export type SidePanelTab = "outline" | "backlinks";
 
 export interface Settings {
   locale: Locale;
@@ -36,6 +37,8 @@ export interface Settings {
   persistColorFilterAcrossRestarts: boolean;
   /** Outline panel open state — persisted like the sidebar's open state. */
   outlinePanelOpen: boolean;
+  /** Which view the right-hand panel shows while it is open. */
+  sidePanelTab: SidePanelTab;
   /** Focus mode: dim everything except the current block. */
   focusModeEnabled: boolean;
   /**
@@ -63,6 +66,7 @@ const DEFAULTS: Settings = {
   colorFilter: null,
   persistColorFilterAcrossRestarts: false,
   outlinePanelOpen: false,
+  sidePanelTab: "outline",
   focusModeEnabled: false,
   outlineOpenBeforeFocus: false,
   autoUpdate: true,
@@ -129,6 +133,7 @@ function parseSettings(raw: string): Settings {
       ? parsed.persistColorFilterAcrossRestarts
       : DEFAULTS.persistColorFilterAcrossRestarts,
     outlinePanelOpen: typeof parsed.outlinePanelOpen === "boolean" ? parsed.outlinePanelOpen : DEFAULTS.outlinePanelOpen,
+    sidePanelTab: parsed.sidePanelTab === "backlinks" ? "backlinks" : DEFAULTS.sidePanelTab,
     focusModeEnabled: typeof parsed.focusModeEnabled === "boolean" ? parsed.focusModeEnabled : DEFAULTS.focusModeEnabled,
     outlineOpenBeforeFocus: typeof parsed.outlineOpenBeforeFocus === "boolean"
       ? parsed.outlineOpenBeforeFocus

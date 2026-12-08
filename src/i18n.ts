@@ -98,7 +98,9 @@ const dict = {
   "outline.title": { en: "Table of Contents", ko: "목차" },
   "outline.empty": { en: "No headings in this note", ko: "이 노트에 헤딩이 없습니다" },
   "outline.untitled": { en: "(Empty heading)", ko: "(빈 제목)" },
-  "outline.close": { en: "Close table of contents", ko: "목차 닫기" },
+  "sidePanel.close": { en: "Close panel", ko: "패널 닫기" },
+  "backlinks.title": { en: "Backlinks", ko: "백링크" },
+  "backlinks.empty": { en: "No notes link to this note", ko: "이 노트를 링크한 노트가 없습니다" },
   "outline.toggle": { en: "Table of contents (Ctrl+Shift+O)", ko: "목차 (Ctrl+Shift+O)" },
 
   "focus.mode": { en: "Focus mode", ko: "포커스 모드" },
@@ -460,6 +462,7 @@ const dict = {
   "palette.cmd.replace": { en: "Find and replace", ko: "찾아 바꾸기" },
   "palette.cmd.goToLine": { en: "Go to line", ko: "줄로 이동" },
   "palette.cmd.toggleOutline": { en: "Toggle table of contents", ko: "목차 열기/닫기" },
+  "palette.cmd.toggleBacklinks": { en: "Toggle backlinks", ko: "백링크 열기/닫기" },
   "palette.cmd.toggleFocusMode": { en: "Toggle focus mode", ko: "집중 모드 켜기/끄기" },
   "palette.cmd.toggleSidebar": { en: "Toggle sidebar", ko: "사이드바 열기/닫기" },
   "palette.cmd.exportMd": { en: "Export as Markdown", ko: "Markdown으로 내보내기" },
