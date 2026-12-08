@@ -103,6 +103,28 @@ describe("extractNoteRefs", () => {
     expect(extractNoteRefs("`a`#no [[a]]#no #yes/").tags).toEqual(["yes"]);
   });
 
+  it("reads tags inside emphasis as the editor shows them", () => {
+    expect(extractNoteRefs("**#boldonly** and _#it_ ~~#gone~~ __#under__").tags)
+      .toEqual(["boldonly", "it", "gone", "under"]);
+    expect(extractNoteRefs("a**#no** x*#no*").tags).toEqual([]);
+    expect(extractNoteRefs("#snake\\_case_").tags).toEqual(["snake_case"]);
+  });
+
+  it("ignores links and tags in inline math, but not in prices or code", () => {
+    const refs = extractNoteRefs("Equation $x + #ghost [[Target]]$ ends. $5 and #real [[Kept]] $6");
+    expect(refs.tags).toEqual(["real"]);
+    expect(refs.links.map((link) => link.target)).toEqual(["Kept"]);
+    expect(extractNoteRefs("`$a` #b [[C]] `$`").tags).toEqual(["b"]);
+    expect(extractNoteRefs("\\$x #esc$").tags).toEqual(["esc"]);
+  });
+
+  it("blanks a line dense with math or unclosed dollars in linear time", () => {
+    const started = performance.now();
+    expect(extractNoteRefs("$a$ ".repeat(100_000) + "#end").tags).toEqual(["end"]);
+    expect(extractNoteRefs("$a ".repeat(100_000) + "#end").tags).toEqual(["end"]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("ignores tags in front matter, fenced code, math blocks and comments", () => {
     const body = [
       "---", 'title: "#yaml"', "---",

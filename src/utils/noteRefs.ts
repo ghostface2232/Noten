@@ -1,3 +1,4 @@
+import { inlineMathSpans } from "../extensions/RawMarkdown";
 import { findDocByTitle, undoSavedEscaping } from "../extensions/WikiLink";
 import { frontMatterEnd } from "./frontMatter";
 import { normalizeNoteTitle, stripMarkdownContent } from "./noteText";
@@ -32,7 +33,9 @@ export const TAG_PATTERN = new RegExp(TAG_START + "(" + TAG_CHAR + "+)", "gu");
 export const TAG_SUGGESTION_PATTERN = new RegExp(TAG_PATTERN.source + "$", "u");
 /** The rest of a tag after a point inside it. */
 export const TAG_REST_PATTERN = new RegExp("^" + TAG_CHAR + "*", "u");
-const MARKDOWN_TAG_PATTERN = new RegExp(TAG_START + String.raw`((?:${TAG_CHAR}|\\_)+)`, "gu");
+// In saved Markdown, emphasis delimiters may stand between the boundary and
+// the `#` (`**#tag**`), as the editor sees only the text inside them.
+const MARKDOWN_TAG_PATTERN = new RegExp(String.raw`(?<=(?:^|\s)[*_~]*)#((?:${TAG_CHAR}|\\_)+)`, "gu");
 
 export function normalizeTag(tag: string): string {
   return tag.normalize("NFC").toLowerCase().normalize("NFC");
@@ -40,7 +43,8 @@ export function normalizeTag(tag: string): string {
 
 export function* matchTags(text: string, markdown = false) {
   for (const match of text.matchAll(markdown ? MARKDOWN_TAG_PATTERN : TAG_PATTERN)) {
-    const spelling = match[1].replace(/[/-]+$/, "");
+    // A raw `_` at the end closes emphasis; one inside a tag is saved as `\_`.
+    const spelling = (markdown ? match[1].replace(/(?<!\\)_+$/, "") : match[1]).replace(/[/-]+$/, "");
     const label = markdown ? spelling.replace(/\\_/g, "_") : spelling;
     if (/\p{L}/u.test(label)) {
       yield { tag: normalizeTag(label), label, from: match.index, to: match.index + 1 + spelling.length };
@@ -113,6 +117,20 @@ function blankCodeSpans(line: string, placeholder: string): string {
     i = close + run;
   }
   return out;
+}
+
+// Blanks code spans and inline math. Math is read on the line as written: its
+// body stops at a backtick, so a span never crosses a code span's edge.
+function blankInlineSource(line: string, placeholder: string): string {
+  const blanked = blankCodeSpans(line, placeholder);
+  if (!line.includes("$")) return blanked;
+  let out = "";
+  let at = 0;
+  for (const [from, to] of inlineMathSpans(line)) {
+    out += blanked.slice(at, from) + placeholder.repeat(to - from);
+    at = to;
+  }
+  return out + blanked.slice(at);
 }
 
 const QUOTE_PREFIX = /^(?:[ \t]{0,3}>)*/;
@@ -211,8 +229,8 @@ export function forEachProseLine(
       }
     }
 
-    // Code spans first, so a `<!--` inside one opens nothing.
-    const blanked = blankCodeSpans(line, codePlaceholder);
+    // Code spans and inline math first, so a `<!--` inside one opens nothing.
+    const blanked = blankInlineSource(line, codePlaceholder);
     let kept = "";
     let original = "";
     let at = 0;
