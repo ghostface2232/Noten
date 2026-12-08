@@ -265,6 +265,9 @@ describe("useKeyboardShortcuts — v0.3.0 toggles (Ctrl+Shift+O, F8)", () => {
       expect(press(field, { key: "f", ctrlKey: true })).toBe(false);
       expect(press(field, { key: "F8" })).toBe(false);
       expect(press(field, { key: "F5" })).toBe(true);
+      expect(press(field, { key: "s", ctrlKey: true })).toBe(true);
+      expect(press(field, { key: "=", ctrlKey: true })).toBe(true);
+      expect(press(field, { key: "ArrowLeft", altKey: true })).toBe(true);
       expect(params.onNewNote).not.toHaveBeenCalled();
       expect(params.setDocSearchOpen).not.toHaveBeenCalled();
       expect(params.onToggleFocusMode).not.toHaveBeenCalled();

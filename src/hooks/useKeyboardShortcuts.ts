@@ -114,9 +114,6 @@ export function useKeyboardShortcuts({
         if (!isDialogTarget(e.target)) onOpenPalette(e.shiftKey ? "commands" : "notes");
         return;
       }
-      // The palette's input is a text field outside the editor: none of the
-      // app shortcuts below may act behind it.
-      if (shortcutTargetElement(e.target)?.closest("[data-command-palette]")) return;
       if (ctrl && (key === "=" || key === "+" || key === "-" || key === "0")) { e.preventDefault(); return; }
       if (ctrl && (e.key === "Add" || e.key === "Subtract")) { e.preventDefault(); return; }
       // Ctrl+S has no action — autosave persists every ~1s — but is swallowed so
@@ -124,6 +121,9 @@ export function useKeyboardShortcuts({
       if (ctrl && !e.shiftKey && key === "s") { e.preventDefault(); return; }
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); return; }
       if (e.key === "BrowserBack" || e.key === "BrowserForward") { e.preventDefault(); return; }
+      // The palette's input is a text field outside the editor: once the
+      // WebView keys above are blocked, no app shortcut below may act behind it.
+      if (shortcutTargetElement(e.target)?.closest("[data-command-palette]")) return;
 
       // F8 (bare — Ctrl/Shift/Alt+F8 are different chords) toggles focus mode
       // globally (editor focus not required), but is ignored while a modal
