@@ -91,7 +91,7 @@ export function normalizeListItemContent(content: JSONContent[]): JSONContent[] 
   return blocks;
 }
 
-export const parseListItemMarkdown: ParseListItem = function (this: unknown, token, helpers) {
+export const parseListItemMarkdown: ParseListItem = function (this: ThisParameterType<ParseListItem>, token, helpers) {
   const parsed = ListItem.config.parseMarkdown!.call(this, token, helpers);
   if (!parsed || Array.isArray(parsed) || !("type" in parsed) || parsed.type !== "listItem") return parsed;
   return { ...parsed, content: normalizeListItemContent(parsed.content ?? []) };

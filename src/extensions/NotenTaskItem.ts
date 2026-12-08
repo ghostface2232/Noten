@@ -29,7 +29,7 @@ type ParseTaskItem = NonNullable<typeof TaskItem.config.parseMarkdown>;
  * bare text. The schema does not allow that, so edits there could throw, and
  * a blank line before it was lost on save.
  */
-export const parseTaskItemMarkdown: ParseTaskItem = function (this: unknown, token, helpers) {
+export const parseTaskItemMarkdown: ParseTaskItem = function (this: ThisParameterType<ParseTaskItem>, token, helpers) {
   const parsed = TaskItem.config.parseMarkdown!.call(this, token, helpers);
   if (!parsed || Array.isArray(parsed) || !("type" in parsed) || parsed.type !== "taskItem") return parsed;
   return { ...parsed, content: normalizeListItemContent(parsed.content ?? []) };

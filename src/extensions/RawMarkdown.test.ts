@@ -95,6 +95,8 @@ const KEPT: [string, string][] = [
   ["an image tag with no source", "the <img> tag"],
   ["an aligned image", '<img src="a.png" align="right">'],
   ["an entity", "&copy; 2026 &#169;"],
+  ["a hex entity", "&#xA9; and &#X1F600;"],
+  ["an entity in a heading and a list item", "# Title &#169;\n\n- item &#8203;x"],
 ];
 
 describe("Markdown without a model is saved as written", () => {
@@ -111,6 +113,14 @@ describe("Markdown without a model is saved as written", () => {
     const end = editor.state.doc.content.size - 1;
     editor.view.dispatch(editor.state.tr.insertText("!", end));
     expect(editor.getMarkdown().trim()).toBe(`${markdown}\n\nlast!`);
+  });
+
+  it("keeps a numeric entity in a bare text token the manager parses itself", () => {
+    const manager = load("x").markdown! as unknown as {
+      parseFallbackToken(token: { type: string; raw: string; text: string }): unknown;
+    };
+    expect(manager.parseFallbackToken({ type: "text", raw: "&#169; &#xA9;", text: "&#169; &#xA9;" }))
+      .toEqual({ type: "text", text: "&#169; &#xA9;" });
   });
 
   it("produces a valid document for each", () => {
