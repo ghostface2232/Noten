@@ -158,17 +158,30 @@ interface ManagerInternals {
   codeTypes: Set<string>;
   parse(markdown: string): JSONContent;
   parseHTMLToken(token: MarkdownToken): ParseResult;
+  parseInlineTokens(tokens: MarkdownToken[]): JSONContent[];
+  parseFallbackToken(token: MarkdownToken, parseImplicitEmptyParagraphs?: boolean): ParseResult;
   encodeTextForMarkdown(text: string, node: JSONContent, parentNode?: JSONContent): string;
 }
 
 // The manager encodes `&`, so `&copy;` came back as `&amp;copy;`. Its parser only
-// decodes the entities below, so anything else reads back as written.
+// decodes the entities below (numeric ones are kept from it by
+// keepNumericEntities), so anything else reads back as written.
 const ESCAPED_OTHER_ENTITY = /&amp;(?!(?:amp|lt|gt|quot);)(#\d+;|#[xX][\da-fA-F]+;|[a-zA-Z][a-zA-Z\d]*;)/g;
+
+// The entities `decodeHtmlEntities` decodes since Tiptap 3.31.4 besides the
+// four named ones. Escaping their `&` first makes both the old and the new
+// decoder read them as written, so a note's `&#169;` is not saved as `©`.
+const DECODED_NUMERIC_ENTITY = /&(#\d{1,7};|#[xX][\da-fA-F]{1,6};)/g;
+
+function keepNumericEntities(token: MarkdownToken): MarkdownToken {
+  if (token.type !== "text" || !token.text?.includes("&#")) return token;
+  return { ...token, text: token.text.replace(DECODED_NUMERIC_ENTITY, "&amp;$1") };
+}
 
 const PATCHED = Symbol.for("noten.rawMarkdownPatched");
 
 /**
- * The three steps the extensions below cannot reach. They sit on the prototype
+ * The steps the extensions below cannot reach. They sit on the prototype
  * because the Markdown extension parses initial content inside its own
  * onBeforeCreate, and each applies only to a manager whose schema has the nodes,
  * so an editor built without RawMarkdown keeps the stock behaviour.
@@ -177,7 +190,7 @@ function patchManager(): void {
   const proto = MarkdownManager.prototype as unknown as ManagerInternals & { [PATCHED]?: true };
   if (proto[PATCHED]) return;
   proto[PATCHED] = true;
-  const { parse, parseHTMLToken, encodeTextForMarkdown } = proto;
+  const { parse, parseHTMLToken, parseInlineTokens, parseFallbackToken, encodeTextForMarkdown } = proto;
 
   // A block tokenizer cannot tell the start of the note from the start of any
   // other block, and this is the one place front matter counts.
@@ -187,6 +200,17 @@ function patchManager(): void {
     const doc = parse.call(this, markdown.slice(end));
     const source = markdown.slice(0, end).replace(/\r\n/g, "\n").trimEnd();
     return { ...doc, content: [rawBlock(source, "frontmatter"), ...(doc.content ?? [])] };
+  };
+
+  // The only two places the manager decodes a text token's entities.
+  proto.parseInlineTokens = function (this: ManagerInternals, tokens) {
+    if (!this.nodeTypeRegistry.has(RAW_INLINE)) return parseInlineTokens.call(this, tokens);
+    return parseInlineTokens.call(this, tokens.map(keepNumericEntities));
+  };
+
+  proto.parseFallbackToken = function (this: ManagerInternals, token, parseImplicitEmptyParagraphs) {
+    const kept = this.nodeTypeRegistry.has(RAW_INLINE) ? keepNumericEntities(token) : token;
+    return parseFallbackToken.call(this, kept, parseImplicitEmptyParagraphs);
   };
 
   proto.parseHTMLToken = function (this: ManagerInternals, token) {
