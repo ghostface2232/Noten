@@ -146,6 +146,8 @@ export interface CommandPaletteProps {
   open: boolean;
   /** The query the palette opens with: "" for notes, ">" for commands. */
   initialQuery: string;
+  /** Changes on every request to open, including one while already open. */
+  openRequest: number;
   locale: Locale;
   docs: readonly NoteDoc[];
   activeNoteId: string | null;
@@ -158,6 +160,7 @@ export interface CommandPaletteProps {
 export function CommandPalette({
   open,
   initialQuery,
+  openRequest,
   locale,
   docs,
   activeNoteId,
@@ -173,16 +176,25 @@ export function CommandPalette({
   const listRef = useRef<HTMLUListElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
+  const wasOpenRef = useRef(false);
   useLayoutEffect(() => {
-    if (!open) return;
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    // Remember where focus came from only on the first open: a repeated
+    // request finds focus already on the palette or the page body.
+    if (!wasOpenRef.current) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    wasOpenRef.current = true;
     setQuery(initialQuery);
     setSelected(0);
-  }, [open, initialQuery]);
+  }, [open, initialQuery, openRequest]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
-  }, [open, initialQuery]);
+  }, [open, initialQuery, openRequest]);
 
   const items = useMemo(
     () => (open ? buildPaletteItems(query, docs, activeNoteId, commands) : []),
@@ -232,7 +244,11 @@ export function CommandPalette({
     // An IME composition owns Enter and the arrows until it commits.
     if (e.nativeEvent.isComposing) return;
     const ctrl = e.ctrlKey || e.metaKey;
-    if (e.key === "Escape") {
+    if (e.key === "Tab") {
+      // The input is the panel's only stop: Tab would otherwise carry focus
+      // to the page behind the overlay, where app shortcuts act unseen.
+      e.preventDefault();
+    } else if (e.key === "Escape") {
       // Stop before the window-level handler, which would also close an open
       // find bar on the same press.
       e.preventDefault();

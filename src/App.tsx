@@ -328,7 +328,9 @@ function App() {
   const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
   // The palette's opening query ("" notes, ">" commands); null while closed.
-  const [paletteQuery, setPaletteQuery] = useState<string | null>(null);
+  // `request` renews on every open, so asking for the palette while it is
+  // already open still resets it and takes focus back.
+  const [paletteState, setPaletteState] = useState<{ query: string; request: number } | null>(null);
   const [notesDirConflict, setNotesDirConflict] = useState<NotesDirConflictDialogState | null>(null);
   // Filled in below, once useAutoSave exists. The updater's quiet install
   // ends the process without a close event, so this is the last chance to get
@@ -1493,9 +1495,9 @@ function App() {
   }, []);
 
   const handleOpenPalette = useCallback((mode: "notes" | "commands") => {
-    setPaletteQuery(mode === "commands" ? ">" : "");
+    setPaletteState((prev) => ({ query: mode === "commands" ? ">" : "", request: (prev?.request ?? 0) + 1 }));
   }, []);
-  const handleClosePalette = useCallback(() => setPaletteQuery(null), []);
+  const handleClosePalette = useCallback(() => setPaletteState(null), []);
 
   // A note created from the palette is opened once its commit reaches `docs`;
   // createNoteWithTitle provisions it without switching to it.
@@ -2252,8 +2254,9 @@ function App() {
       />
       <div id="portal-root" />
       <CommandPalette
-        open={paletteQuery !== null}
-        initialQuery={paletteQuery ?? ""}
+        open={paletteState !== null}
+        initialQuery={paletteState?.query ?? ""}
+        openRequest={paletteState?.request ?? 0}
         locale={locale}
         docs={docs}
         activeNoteId={activeDoc?.id ?? null}

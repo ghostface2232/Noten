@@ -14,6 +14,7 @@ function renderPalette(overrides: Partial<CommandPaletteProps> = {}) {
   const props: CommandPaletteProps = {
     open: true,
     initialQuery: "",
+    openRequest: 1,
     locale: "en",
     docs: [doc("a", "회의록", 2), doc("b", "Shopping", 1)],
     activeNoteId: null,
@@ -66,6 +67,27 @@ describe("CommandPalette", () => {
     expect(screen.getByText("F8")).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(props.commands[0].run).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Tab inside the palette", () => {
+    const { input } = renderPalette();
+    const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("takes focus back when asked to open while already open", () => {
+    const props = {
+      open: true, initialQuery: "", locale: "en" as const, docs: [], activeNoteId: null, commands: [],
+      onClose: vi.fn(), onOpenNote: vi.fn(), onCreateNote: vi.fn(),
+    };
+    const { rerender } = render(<FluentProvider theme={webLightTheme}><CommandPalette {...props} openRequest={1} /></FluentProvider>);
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "draft" } });
+    input.blur();
+    rerender(<FluentProvider theme={webLightTheme}><CommandPalette {...props} openRequest={2} /></FluentProvider>);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("");
   });
 
   it("closes on Escape without letting the window handler see it", () => {
