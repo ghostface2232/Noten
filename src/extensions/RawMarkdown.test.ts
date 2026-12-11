@@ -241,8 +241,10 @@ describe("what still reads as ordinary Markdown", () => {
       return performance.now() - start;
     };
     measure(200);
-    const small = measure(4_000);
-    const large = measure(32_000);
+    // Best of three: the small side takes milliseconds, so one GC pause in a
+    // single sample swings the ratio past the limit on a shared CI runner.
+    const small = Math.min(measure(4_000), measure(4_000), measure(4_000));
+    const large = Math.min(measure(32_000), measure(32_000), measure(32_000));
     // Eight times the text; quadratic would be 64.
     expect(large / small).toBeLessThan(25);
   }, 120_000);
@@ -268,8 +270,9 @@ describe("what still reads as ordinary Markdown", () => {
       return performance.now() - start;
     };
     measure(200);
-    const small = measure(8_000);
-    const large = measure(64_000);
+    // Best of three, as above: one sample each read 26 on a CI runner.
+    const small = Math.min(measure(8_000), measure(8_000), measure(8_000));
+    const large = Math.min(measure(64_000), measure(64_000), measure(64_000));
     // Eight times the text; quadratic would be 64.
     expect(large / small).toBeLessThan(25);
   }, 120_000);
