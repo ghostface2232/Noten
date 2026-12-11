@@ -1,16 +1,16 @@
 {
   "ko": [
-    "커맨드 팔레트를 추가했습니다. Ctrl+P로 노트 제목을 검색해 바로 열고, 한글 초성으로도 찾을 수 있습니다(ㅎㅇㄹ로 회의록). 없는 제목이면 그 이름으로 새 노트를 만듭니다. Ctrl+Shift+P나 >를 입력하면 앱 명령을 실행할 수 있습니다.",
-    "오른쪽 패널에 백링크 탭을 추가했습니다. 지금 노트를 위키 링크로 가리키는 노트들이 링크가 있는 줄과 함께 표시되고, 누르면 그 노트로 이동합니다.",
-    "#태그를 지원합니다. 노트에 #태그를 쓰면 강조 표시되고, 입력할 때 기존 태그를 추천합니다. 태그를 누르면 사이드바가 그 태그로 걸러지며, #project로 거르면 #project/alpha 같은 하위 태그도 함께 나옵니다. 커맨드 팔레트에서 #으로 태그를 찾을 수도 있습니다.",
-    "사이드바, 목차, 백링크, 커맨드 팔레트의 글자 크기, 여백, 아이콘을 하나로 맞췄습니다.",
-    "편집기와 UI 라이브러리를 최신 패치 버전으로 업데이트했습니다."
+    "#태그를 입력하다 Esc를 누르면 태그로 바뀌지 않고 글자 그대로 남습니다. #06b6d4 같은 색상 코드를 쓸 때 유용하며, 다시 열어도 유지됩니다. 실행 취소하면 다시 태그가 됩니다.",
+    "다른 곳에서 \\#로 써 둔 글자가 편집기에서 태그로 보이고 저장하면 실제 태그로 바뀌던 문제를 고쳤습니다. $로 감싼 수식 안의 #도 태그로 보지 않습니다.",
+    "태그 강조 모양을 알약형에서 모서리가 둥근 사각형으로 바꿨습니다.",
+    "Mermaid 다이어그램에서 그룹이 자기 자신 안에 들어가거나 클래스가 네임스페이스와 같은 이름일 때 화면이 멈추던 문제가 Mermaid 업데이트로 고쳐졌습니다.",
+    "빌드 도구와 라이브러리를 최신 패치 버전으로 업데이트했습니다."
   ],
   "en": [
-    "New command palette. Press Ctrl+P to find a note by title and open it, including by Korean initial consonants (ㅎㅇㄹ finds 회의록). If no note has that title, you can create it. Press Ctrl+Shift+P or type > to run app commands.",
-    "The right-hand panel has a new Backlinks tab. It lists the notes whose wiki links point to the current one, with the line each link is on, and opens a note when you click it.",
-    "#tags are here. A #tag in a note is highlighted, and existing tags are suggested as you type. Clicking a tag filters the sidebar to it, and filtering by #project also shows nested tags like #project/alpha. You can also find tags in the command palette by typing #.",
-    "Type size, spacing and icons now match across the sidebar, outline, backlinks and command palette.",
-    "The editor and UI libraries are updated to their latest patch versions."
+    "Press Esc while typing a #tag to keep it as plain text, such as a colour code like #06b6d4. It stays that way after reopening the note, and undo turns it back into a tag.",
+    "Text written elsewhere as \\#word is no longer shown as a tag, and saving no longer turns it into one. A # inside $-delimited math is no longer read as a tag either.",
+    "Tags are highlighted as rounded rectangles instead of pills.",
+    "A Mermaid update fixes diagrams that froze when a group was nested inside itself or a class shared its namespace name.",
+    "Build tools and libraries are updated to their latest patch versions."
   ]
 }
