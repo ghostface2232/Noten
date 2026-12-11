@@ -1,9 +1,10 @@
-import { Extension } from "@tiptap/core";
+import { Extension, Mark } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { matchTags, type NoteTag } from "../utils/noteRefs";
+import { firstIndexOf } from "./fastMarkdownLexer";
 
 export interface NoteTagsStorage {
   getTags?: () => readonly NoteTag[];
@@ -12,11 +13,56 @@ export interface NoteTagsStorage {
 
 export const noteTagsKey = new PluginKey<DecorationSet>("noteTags");
 
+const TAG_ESCAPE = "tagEscape";
+
+/**
+ * A `#` the user kept from becoming a tag, saved as `\#`. The Markdown index
+ * already skips `\#`, since the `#` does not follow whitespace there.
+ */
+export const TagEscape = Mark.create({
+  name: TAG_ESCAPE,
+  inclusive: false,
+  // Lowest rank, so the serializer opens it inside any other mark on the same
+  // text: `**\#a**`, never `\**#a**`.
+  priority: 1,
+
+  parseHTML() {
+    return [{ tag: "span[data-tag-escape]" }];
+  },
+
+  renderHTML() {
+    return ["span", { "data-tag-escape": "" }, 0];
+  },
+
+  markdownTokenName: TAG_ESCAPE,
+  markdownTokenizer: {
+    name: TAG_ESCAPE,
+    level: "inline" as const,
+    start: firstIndexOf("\\#"),
+    tokenize: (src: string) => src.startsWith("\\#") ? { type: TAG_ESCAPE, raw: "\\#", text: "#" } : undefined,
+  },
+
+  parseMarkdown(_token, helpers) {
+    return helpers.applyMark(TAG_ESCAPE, [helpers.createTextNode("#")]);
+  },
+
+  renderMarkdown(node, helpers) {
+    return "\\" + (node.content ? helpers.renderChildren(node.content) : "");
+  },
+});
+
+/** Keeps the `#` at `from` from starting a tag. */
+export function escapeTag(state: EditorState, from: number): Transaction {
+  return state.tr.addMark(from, from + 1, state.schema.marks[TAG_ESCAPE].create());
+}
+
 export function tagText(block: ProseMirrorNode): string {
   const parts: string[] = [];
   block.forEach((node) => {
     if (node.type.name === "hardBreak") parts.push(" ");
-    else if (node.isText && !node.marks.some((mark) => mark.type.spec.code)) parts.push(node.text ?? "");
+    else if (node.isText && !node.marks.some((mark) => mark.type.spec.code || mark.type.name === TAG_ESCAPE)) {
+      parts.push(node.text ?? "");
+    }
     else parts.push("\ufffc".repeat(node.nodeSize));
   });
   return parts.join("");
@@ -69,6 +115,10 @@ export default Extension.create<object, NoteTagsStorage>({
 
   addStorage() {
     return {};
+  },
+
+  addExtensions() {
+    return [TagEscape];
   },
 
   addProseMirrorPlugins() {

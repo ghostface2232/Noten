@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Editor } from "@tiptap/core";
+import { Editor, type Extension } from "@tiptap/core";
 import { Markdown } from "@tiptap/markdown";
 import { NotenStarterKit } from "./CodeSpanFence";
 import { createFastMarked } from "./fastMarkdownLexer";
-import { completeTag, findTagSuggestionMatch } from "./NoteTagSuggestion";
-import NoteTags, { noteTagsKey } from "./NoteTags";
+import NoteTagSuggestion, { completeTag, findTagSuggestionMatch } from "./NoteTagSuggestion";
+import NoteTags, { escapeTag, noteTagsKey } from "./NoteTags";
 import { RawMarkdown } from "./RawMarkdown";
 import WikiLink from "./WikiLink";
 
@@ -13,10 +13,10 @@ afterEach(() => {
   editors.splice(0).forEach((editor) => editor.destroy());
 });
 
-function load(markdown: string) {
+function load(markdown: string, ...extra: Extension[]) {
   const editor = new Editor({
     extensions: [
-      NotenStarterKit, Markdown.configure({ marked: createFastMarked() }), WikiLink, RawMarkdown, NoteTags,
+      NotenStarterKit, Markdown.configure({ marked: createFastMarked() }), WikiLink, RawMarkdown, NoteTags, ...extra,
     ],
     content: markdown,
     contentType: "markdown",
@@ -70,6 +70,41 @@ describe("NoteTags", () => {
     const reopened = load(saved);
     expect(reopened.getMarkdown()).toBe(saved);
     expect(decorations(reopened)).toEqual([["#tag", "tag"], ["#my_tag", "my_tag"]]);
+  });
+});
+
+describe("escaped tags", () => {
+  it("keeps an escaped # from tagging, saved as \\# and read back the same", () => {
+    const editor = load("color #06b6d4 and #tag");
+    editor.view.dispatch(escapeTag(editor.state, 7));
+    expect(decorations(editor)).toEqual([["#tag", "tag"]]);
+    expect(editor.state.doc.textContent).toBe("color #06b6d4 and #tag");
+    const saved = editor.getMarkdown();
+    expect(saved).toBe("color \\#06b6d4 and #tag");
+    const reopened = load(saved);
+    expect(decorations(reopened)).toEqual([["#tag", "tag"]]);
+    expect(reopened.getMarkdown()).toBe(saved);
+    expect(findTagSuggestionMatch({ $position: reopened.state.doc.resolve(14) })).toBeNull();
+  });
+
+  it("escapes the tag being typed when Esc dismisses its suggestion", () => {
+    const editor = load("x #06b6d4", NoteTagSuggestion);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.commands.insertContent("e");
+    const event = new KeyboardEvent("keydown", { key: "Escape" });
+    expect(editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event))).toBe(true);
+    expect(decorations(editor)).toEqual([]);
+    expect(editor.getMarkdown()).toBe("x \\#06b6d4e");
+  });
+
+  it("writes the escape inside other marks and only on the #", () => {
+    const editor = load("**#a** b");
+    editor.view.dispatch(escapeTag(editor.state, 1));
+    expect(editor.getMarkdown()).toBe("**\\#a** b");
+    expect(load("**\\#a** b").getMarkdown()).toBe("**\\#a** b");
+    editor.commands.setTextSelection(2);
+    editor.commands.insertContent("x");
+    expect(editor.getMarkdown()).toBe("**\\#xa** b");
   });
 });
 
