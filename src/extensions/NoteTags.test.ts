@@ -95,6 +95,33 @@ describe("escaped tags", () => {
     expect(editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event))).toBe(true);
     expect(decorations(editor)).toEqual([]);
     expect(editor.getMarkdown()).toBe("x \\#06b6d4e");
+    editor.commands.undo();
+    expect(editor.getMarkdown()).toBe("x #06b6d4e");
+    expect(decorations(editor)).toEqual([["#06b6d4e", "06b6d4e"]]);
+  });
+
+  it("leaves an existing tag alone when Esc comes with the caret only moved into it", () => {
+    const editor = load("see #project here", NoteTagSuggestion);
+    editor.commands.setTextSelection(13);
+    const event = new KeyboardEvent("keydown", { key: "Escape" });
+    editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
+    expect(editor.getMarkdown()).toBe("see #project here");
+    expect(decorations(editor)).toEqual([["#project", "project"]]);
+  });
+
+  it("writes the escape inside a mark that ends on the same #", () => {
+    const editor = load("a [#](u) b");
+    editor.view.dispatch(escapeTag(editor.state, 3));
+    expect(editor.getMarkdown()).toBe("a [\\#](u) b");
+    expect(load("a [\\#](u) b").getMarkdown()).toBe("a [\\#](u) b");
+    expect(load("\\#abc").getMarkdown()).toBe("\\#abc");
+  });
+
+  it("does not tag typed inline math, which reloads as raw Markdown", () => {
+    const editor = load("x");
+    editor.commands.setContent("<p>x $a #word b$ #tag</p>");
+    expect(decorations(editor)).toEqual([["#tag", "tag"]]);
+    expect(findTagSuggestionMatch({ $position: editor.state.doc.resolve(11) })).toBeNull();
   });
 
   it("writes the escape inside other marks and only on the #", () => {

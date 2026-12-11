@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { ResolvedPos } from "@tiptap/pm/model";
-import { PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Range } from "@tiptap/core";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
@@ -10,6 +10,21 @@ import { escapeTag, tagText } from "./NoteTags";
 import "../styles/slash-command.css";
 
 const noteTagSuggestionKey = new PluginKey("noteTagSuggestion");
+
+/**
+ * Whether the last change was an edit rather than a caret move, so Esc
+ * escapes only a tag being typed. A caret resting in an existing tag also
+ * activates the suggestion, and an Esc meant for the find bar must not
+ * untag it.
+ */
+const tagTypingKey = new PluginKey<boolean>("noteTagTyping");
+const tagTyping = new Plugin<boolean>({
+  key: tagTypingKey,
+  state: {
+    init: () => false,
+    apply: (tr, typing) => tr.docChanged || (!tr.selectionSet && typing),
+  },
+});
 
 export function findTagSuggestionMatch({ $position }: { $position: ResolvedPos }) {
   const { parent, parentOffset, nodeBefore, pos } = $position;
@@ -94,6 +109,7 @@ function renderTagSuggestions() {
       // Esc keeps the text as typed, such as a colour code. The suggestion
       // plugin dismisses itself after this returns.
       if (event.key === "Escape") {
+        if (!tagTypingKey.getState(view.state)) return false;
         view.dispatch(escapeTag(view.state, range.from));
         return true;
       }
@@ -134,6 +150,6 @@ export default Extension.create({
         editor.view.dispatch(completeTag(editor.state, range, props.label));
       },
       render: renderTagSuggestions,
-    })];
+    }), tagTyping];
   },
 });

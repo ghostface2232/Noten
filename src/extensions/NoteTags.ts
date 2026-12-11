@@ -5,6 +5,7 @@ import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { matchTags, type NoteTag } from "../utils/noteRefs";
 import { firstIndexOf } from "./fastMarkdownLexer";
+import { inlineMathSpans } from "./RawMarkdown";
 
 export interface NoteTagsStorage {
   getTags?: () => readonly NoteTag[];
@@ -65,7 +66,17 @@ export function tagText(block: ProseMirrorNode): string {
     }
     else parts.push("\ufffc".repeat(node.nodeSize));
   });
-  return parts.join("");
+  const text = parts.join("");
+  if (!text.includes("$")) return text;
+  // Typed math is saved as written and reloads as raw Markdown, where a tag
+  // never reads, and an escape put inside it would become visible source.
+  let masked = "";
+  let cursor = 0;
+  for (const [from, to] of inlineMathSpans(text)) {
+    masked += text.slice(cursor, from) + "\ufffc".repeat(to - from);
+    cursor = to;
+  }
+  return masked + text.slice(cursor);
 }
 
 function decorateBlock(node: ProseMirrorNode, pos: number, decorations: Decoration[]): void {
