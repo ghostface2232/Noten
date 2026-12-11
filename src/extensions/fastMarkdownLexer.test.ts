@@ -516,8 +516,11 @@ describe("emphasis next to CJK text", () => {
       return performance.now() - start;
     };
     lexOnce('"**은 '.repeat(100));
-    const small = lexOnce('"**은 '.repeat(4_000));
-    const large = lexOnce('"**은 '.repeat(16_000));
+    // Best of three: a single sample of the small side is noise-dominated on a
+    // shared CI runner.
+    const best = (paragraph: string) => Math.min(lexOnce(paragraph), lexOnce(paragraph), lexOnce(paragraph));
+    const small = best('"**은 '.repeat(4_000));
+    const large = best('"**은 '.repeat(16_000));
     // Four times the text, so about four times the work; quadratic would be 16.
     expect(large / small).toBeLessThan(10);
   }, 60_000);
