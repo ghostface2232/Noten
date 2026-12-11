@@ -122,6 +122,9 @@ describe("escaped tags", () => {
     editor.commands.setContent("<p>x $a #word b$ #tag</p>");
     expect(decorations(editor)).toEqual([["#tag", "tag"]]);
     expect(findTagSuggestionMatch({ $position: editor.state.doc.resolve(11) })).toBeNull();
+
+    expect(decorations(load("$a **bold** #tag b$"))).toEqual([["#tag", "tag"]]);
+    expect(decorations(load("$a `code` #tag b$"))).toEqual([["#tag", "tag"]]);
   });
 
   it("writes the escape inside other marks and only on the #", () => {

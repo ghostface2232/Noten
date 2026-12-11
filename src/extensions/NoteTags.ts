@@ -62,14 +62,21 @@ export function tagText(block: ProseMirrorNode): string {
   block.forEach((node) => {
     if (node.type.name === "hardBreak") parts.push(" ");
     else if (node.isText && !node.marks.some((mark) => mark.type.spec.code || mark.type.name === TAG_ESCAPE)) {
-      parts.push(node.text ?? "");
+      parts.push(maskTypedMath(node.text ?? ""));
     }
     else parts.push("\ufffc".repeat(node.nodeSize));
   });
-  const text = parts.join("");
+  return parts.join("");
+}
+
+/**
+ * Typed math is saved as written and reloads as raw Markdown, where a tag
+ * never reads, and an escape put inside it would become visible source. The
+ * serializer writes math raw only within one text node, so a span crossing a
+ * mark or code boundary is not math and is not matched across nodes.
+ */
+function maskTypedMath(text: string): string {
   if (!text.includes("$")) return text;
-  // Typed math is saved as written and reloads as raw Markdown, where a tag
-  // never reads, and an escape put inside it would become visible source.
   let masked = "";
   let cursor = 0;
   for (const [from, to] of inlineMathSpans(text)) {
