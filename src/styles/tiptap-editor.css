@@ -1268,7 +1268,7 @@
 .ProseMirror .noten-tag {
   color: #005a9e;
   background-color: color-mix(in srgb, #0078d4 10%, transparent);
-  border-radius: 999px;
+  border-radius: 4px;
   padding-inline: 0.2em;
   cursor: pointer;
 }
