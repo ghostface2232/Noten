@@ -3,8 +3,8 @@ import { createIncrementalLowlightPlugin, isStockLowlightPlugin } from "./increm
 import { parseCodeBlockMarkdown, renderCodeBlockMarkdown } from "./codeBlockMarkdown";
 import type { NodeViewRendererProps } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
-import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { Decoration, DecorationSet, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view";
 import { t } from "../i18n";
 import type { Locale } from "../hooks/useSettings";
 import { createMenuShell, createMenuItem, closeContextMenu } from "../utils/contextMenuRegistry";
@@ -140,7 +140,11 @@ class MermaidCodeBlockView implements NodeView {
   private exportFeedbackTimeout: number | null = null;
   private lastRenderKey = "";
 
-  constructor(node: ProseMirrorNode, private readonly getLocale: GetLocale) {
+  constructor(
+    node: ProseMirrorNode,
+    private readonly getLocale: GetLocale,
+    decorations: readonly Decoration[] = [],
+  ) {
     this.node = node;
 
     this.dom = document.createElement("div");
@@ -197,18 +201,22 @@ class MermaidCodeBlockView implements NodeView {
     // language so that a block the user is actively typing into a fresh
     // ```mermaid fence (non-mermaid at construction, promoted via update())
     // is not collapsed out from under them mid-edit.
-    if (isMermaidLanguage(this.node.attrs.language)) {
+    if (isMermaidLanguage(this.node.attrs.language) && !hasCaretMark(decorations)) {
       this.setCodeCollapsed(true);
     }
     this.scheduleRender(true);
   }
 
-  update(node: ProseMirrorNode): boolean {
+  update(node: ProseMirrorNode, decorations: readonly Decoration[] = []): boolean {
     if (node.type !== this.node.type) {
       return false;
     }
 
     this.node = node;
+    // The caret entered the collapsed source (arrow keys, go to line, undo, a
+    // Backspace join from below): show it rather than let edits land unseen.
+    // Leaving does not collapse again; that stays the toggle's call.
+    if (hasCaretMark(decorations)) this.setCodeCollapsed(false);
     this.syncStructureFromNode();
     this.applyEdgeLabelPillShapeToCurrentPreview();
     this.scheduleRender();
@@ -638,6 +646,33 @@ class MermaidCodeBlockView implements NodeView {
   }
 }
 
+const MERMAID_CARET = "mermaidCaret";
+
+function hasCaretMark(decorations: readonly Decoration[]): boolean {
+  return decorations.some((decoration) => (decoration.spec as Record<string, unknown>)[MERMAID_CARET] === true);
+}
+
+/**
+ * Marks the Mermaid block holding the caret with a node decoration, so its
+ * NodeView is updated whenever the caret enters it, by any path. Resolves only
+ * the selection head, so it costs the same in any size of note.
+ */
+function createMermaidCaretPlugin(nodeName: string): Plugin {
+  return new Plugin({
+    key: new PluginKey("mermaidCaret"),
+    props: {
+      decorations(state) {
+        const { $head } = state.selection;
+        const block = $head.parent;
+        if (block.type.name !== nodeName || !isMermaidLanguage(block.attrs.language)) return DecorationSet.empty;
+        return DecorationSet.create(state.doc, [
+          Decoration.node($head.before(), $head.after(), {}, { [MERMAID_CARET]: true }),
+        ]);
+      },
+    },
+  });
+}
+
 export const MermaidCodeBlock = CodeBlockLowlight.extend({
   // Stock except that a fence indented by 1-3 spaces is kept, and the fence
   // outgrows any backtick run in the code; see codeBlockMarkdown.ts.
@@ -655,6 +690,7 @@ export const MermaidCodeBlock = CodeBlockLowlight.extend({
         lowlight: this.options.lowlight,
         defaultLanguage: this.options.defaultLanguage,
       }),
+      createMermaidCaretPlugin(this.name),
     ];
   },
 
@@ -700,9 +736,10 @@ export const MermaidCodeBlock = CodeBlockLowlight.extend({
 
   addNodeView() {
     const editor = this.editor;
-    return ({ node }: NodeViewRendererProps) => new MermaidCodeBlockView(
+    return ({ node, decorations }: NodeViewRendererProps) => new MermaidCodeBlockView(
       node,
       () => editor.storage.slashCommands?.locale === "ko" ? "ko" : "en",
+      decorations as readonly Decoration[],
     );
   },
 
