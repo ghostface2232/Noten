@@ -35,6 +35,7 @@ vi.mock("./useNotesLoader", () => ({
   setTrashedNotesCache: vi.fn(),
   syncGroupsSnapshotFromDisk: vi.fn(async () => {}),
   getNotesDir: vi.fn(async () => "/notes"),
+  noteMetaTouchedByPeer: vi.fn(),
 }));
 
 import { useWindowSync, emitDocUpdated, resetDocBodyClocks, resetGroupSyncClocks, emitGroupsDelta, INLINE_BODY_MAX_CHARS } from "./useWindowSync";

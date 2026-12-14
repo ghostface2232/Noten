@@ -313,6 +313,15 @@ export interface HydrationEpochState {
  * peer-created note, group, or trash entry) is kept rather than dropped, and
  * one a peer deleted mid-epoch stays deleted rather than being resurrected.
  */
+// A peer's pin or colour reaches a loading window as a commit that may change
+// nothing in memory (the cache projection already held that value), so the
+// epoch cannot tell it from a comparison and the older disk value would win.
+// The sync listener reports it here instead.
+let metaTouchListener: ((id: string, field: "pinned" | "color") => void) | null = null;
+export function noteMetaTouchedByPeer(id: string, field: "pinned" | "color"): void {
+  metaTouchListener?.(id, field);
+}
+
 export function mergeHydratedLibrary(
   current: LibrarySnapshot,
   hydrated: LibraryData,
@@ -1704,6 +1713,10 @@ export function useNotesLoader(
       let observedGroups = new Map<string, LibraryData["groups"][number]>();
       let observedTrash = new Map<string, LibraryData["trashedNotes"][number]>();
       let unwatchEpoch: (() => void) | null = null;
+      const onMetaTouched = (id: string, field: "pinned" | "color") => {
+        if (libraryStore.getSnapshot().directoryGeneration !== hydrationGeneration) return;
+        (field === "pinned" ? pinTouchedIds : colorTouchedIds).add(id);
+      };
       const watchEpoch = () => {
         const snapshot = libraryStore.getSnapshot();
         if (snapshot.directoryGeneration !== hydrationGeneration) return;
@@ -1788,6 +1801,7 @@ export function useNotesLoader(
         for (const group of seeded.groups) seededGroupIds.add(group.id);
         for (const note of seeded.trashedNotes) seededTrashIds.add(note.id);
         unwatchEpoch = libraryStore.subscribe(watchEpoch);
+        metaTouchListener = onMetaTouched;
 
         const cache = await readLocalCache(dir);
         if (cache && cache.notes.length > 0) {
@@ -2000,6 +2014,7 @@ export function useNotesLoader(
       } finally {
         finished = true;
         unwatchEpoch?.();
+        if (metaTouchListener === onMetaTouched) metaTouchListener = null;
         // A torn-down load must not drop the flags a newer load has raised.
         if (effectActive) {
           setMigrationInProgress(false);

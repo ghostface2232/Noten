@@ -4,7 +4,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { sortNotes, type NoteDoc, type NoteGroup, type TrashedNote } from "./useNotesLoader";
 import type { TiptapEditorHandle } from "../components/TiptapEditor";
-import { syncGroupsSnapshotFromDisk, getNotesDir } from "./useNotesLoader";
+import { syncGroupsSnapshotFromDisk, getNotesDir, noteMetaTouchedByPeer } from "./useNotesLoader";
 import { deriveTitle } from "../utils/noteText";
 import type { LibrarySnapshot, LibraryUpdater } from "../utils/libraryStore";
 import type { Locale, NotesSortOrder } from "./useSettings";
@@ -440,6 +440,7 @@ export function useWindowSync(
       listen<NotePinnedUpdatedPayload>("note-pinned-updated", (event) => {
         const { sourceWindow, docId, pinned } = event.payload;
         if (sourceWindow === WINDOW_LABEL) return;
+        noteMetaTouchedByPeer(docId, "pinned");
 
         commitRemote((current) => {
           const idx = current.docs.findIndex((d) => d.id === docId);
@@ -453,6 +454,7 @@ export function useWindowSync(
       listen<NoteColorUpdatedPayload>("note-color-updated", (event) => {
         const { sourceWindow, docId, color } = event.payload;
         if (sourceWindow === WINDOW_LABEL) return;
+        noteMetaTouchedByPeer(docId, "color");
 
         commitRemote((current) => {
           const idx = current.docs.findIndex((d) => d.id === docId);
