@@ -1655,6 +1655,7 @@ export const Sidebar = memo(function Sidebar({
           setEditingGroupValue(name);
         }}
         onCreateGroupAndRename={handleCreateGroup}
+        createGroupDisabled={flatListMode}
       />
     </div>
   );

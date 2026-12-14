@@ -82,6 +82,8 @@ interface SidebarContextMenusProps {
   onStartRename: (index: number) => void;
   onStartGroupRename: (groupId: string, currentName: string) => void;
   onCreateGroupAndRename: () => void;
+  /** The filtered flat list shows no group rows, so a new group could not be named. */
+  createGroupDisabled: boolean;
 }
 
 export function SidebarContextMenus({
@@ -116,6 +118,7 @@ export function SidebarContextMenus({
   onStartRename,
   onStartGroupRename,
   onCreateGroupAndRename,
+  createGroupDisabled,
 }: SidebarContextMenusProps) {
   const styles = useStyles();
   const i = (key: Parameters<typeof t>[0]) => t(key, locale);
@@ -391,6 +394,7 @@ export function SidebarContextMenus({
                 icon={<FolderAddRegular />}
                 className={styles.contextMenuItem}
                 onClick={() => { onCreateGroupAndRename(); closeContextMenu(); }}
+                disabled={createGroupDisabled}
                 size="small"
               >
                 {i("sidebar.newGroup")}
