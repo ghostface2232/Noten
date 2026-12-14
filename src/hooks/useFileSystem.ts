@@ -1332,16 +1332,16 @@ export function useFileSystem(
 
   // Rewrites every link to `targetId` from `oldName` to `newName` in the other
   // notes, on disk and in the editor, and broadcasts each body that landed.
-  // Returns the rewritten bodies by note id; committing them to the store is
-  // the caller's, so it lands in the same commit as the title.
+  // Returns the rewritten bodies by note id, each with the time it landed;
+  // committing them to the store is the caller's, so it lands in the same
+  // commit as the title. Callers run it on `linkRewriteChain`.
   const rewriteLinksToNote = useCallback(async (
     targetId: string,
     oldName: string,
     newName: string,
     liveDocs: NoteDoc[],
     activeDocId: string | null,
-    now: number,
-  ): Promise<Map<string, string>> => {
+  ): Promise<Map<string, { content: string; updatedAt: number }>> => {
     // Links are found and read as backlinks read them, so what the panel
     // counts is what gets rewritten, and `[[Old]]` in code is left alone.
     const rewriteLinks = (markdown: string) => rewriteWikiLinks(markdown, oldName, newName);
@@ -1355,10 +1355,10 @@ export function useFileSystem(
     // Only notes whose text holds such a link, or which hold unsaved text
     // that may: flushing and reading every note with a link is one serial
     // IPC and cloud read per note, now on note switches, not only renames.
-    const candidates = liveDocs.filter(
-      (entry) => entry.id !== targetId && entry.content.includes("[[")
-        && (entry.isDirty || entry.id === activeDocId || rewriteLinks(entry.content) !== entry.content),
-    );
+    const candidates = liveDocs.filter((entry) => entry.id !== targetId && (
+      entry.isDirty
+      || (entry.content.includes("[[") && (entry.id === activeDocId || rewriteLinks(entry.content) !== entry.content))
+    ));
     // Compared after the awaits below, to tell whether the user typed meanwhile.
     const editorAtStart = candidates.some((entry) => entry.id === activeDocId)
       ? getCurrentMarkdown(tiptapRef)
@@ -1404,7 +1404,9 @@ export function useFileSystem(
       });
     }
 
-    const committed = new Set<string>();
+    // When each rewrite landed. Stamped then, not before the awaits: a save
+    // of the note in between is newer, and peers drop an older body event.
+    const committed = new Map<string, number>();
 
     // The flushes, reads and writes here can take seconds on a cloud folder, and
     // the user keeps working through them, so whether a note is on screen is asked
@@ -1419,7 +1421,7 @@ export function useFileSystem(
       if (!libraryStore.getSnapshot().docs.some((entry) => entry.id === rw.docId)) return;
       if (!rw.filePath) {
         // Memory-only doc — no disk to diverge from, safe to commit.
-        committed.add(rw.docId);
+        committed.set(rw.docId, Date.now());
         return;
       }
       // The rewrite was computed from a read that may be seconds old. Since then
@@ -1435,7 +1437,7 @@ export function useFileSystem(
       rw.updated = rewriteLinks(disk);
       if (rw.updated === disk) return;
       if (await rewriteNoteFile(rw.filePath, rw.updated, "renameNote.rewrite", rw.docId)) {
-        committed.add(rw.docId);
+        committed.set(rw.docId, Date.now());
       }
     };
 
@@ -1460,7 +1462,11 @@ export function useFileSystem(
       const landed = filePath
         ? await rewriteNoteFile(filePath, onScreen.updated, "renameNote.rewrite.active", onScreen.docId)
         : true;
-      if (landed) committed.add(onScreen.docId);
+      if (landed) {
+        // A pathless note may have been given a file during the awaits.
+        if (filePath) onScreen.filePath = filePath;
+        committed.set(onScreen.docId, Date.now());
+      }
     }
 
     // Whatever note is on screen now, even one opened during its own background
@@ -1491,19 +1497,44 @@ export function useFileSystem(
       if (matchesDisk) state.setIsDirty(false);
     }
 
-    const rewritten = new Map<string, string>();
+    const rewritten = new Map<string, { content: string; updatedAt: number }>();
     for (const rw of proposed) {
-      if (!committed.has(rw.docId)) continue;
-      rewritten.set(rw.docId, rw.updated);
+      const landedAt = committed.get(rw.docId);
+      if (landedAt === undefined) continue;
+      rewritten.set(rw.docId, { content: rw.updated, updatedAt: landedAt });
       // Clean peers take each rewritten body as they take a save.
-      if (rw.filePath) emitDocUpdated(rw.docId, rw.filePath, rw.updated, now);
+      if (rw.filePath) emitDocUpdated(rw.docId, rw.filePath, rw.updated, landedAt);
     }
     return rewritten;
   }, [captureAndQueueSaveRef, flushDocSaveRef, state, tiptapRef]);
 
-  const renameNote = useCallback(async (index: number, newName: string): Promise<RenameNoteResult> => {
+  // Link rewrites run one at a time. Two at once each chose their notes from
+  // a snapshot the other had not rewritten yet (a relink still writing [[New]]
+  // while a later one looked for [[New]] and found none), and could write the
+  // same note's temp file at once.
+  const linkRewriteChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const renameNoteNowRef = useRef<(targetId: string, newName: string) => Promise<RenameNoteResult>>(
+    async () => ({ renamed: false, linkRewriteSkipped: false }),
+  );
+  const relinkRetitledNoteNowRef = useRef<(docId: string, titleAtOpen: string) => Promise<void>>(async () => {});
+  const onLinkRewriteChain = useCallback(<T,>(run: () => Promise<T>): Promise<T> => {
+    const queued = linkRewriteChainRef.current.catch(() => undefined).then(run);
+    linkRewriteChainRef.current = queued;
+    return queued;
+  }, []);
+
+  const renameNote = useCallback((index: number, newName: string): Promise<RenameNoteResult> => {
+    // The index is this render's; queued behind another rewrite, the list may
+    // have moved, so the note is carried by id.
+    const targetId = docsRef.current[index]?.id;
+    if (!targetId) return Promise.resolve({ renamed: false, linkRewriteSkipped: false });
+    // Through a ref, so a queued run uses the render current when it starts.
+    return onLinkRewriteChain(() => renameNoteNowRef.current(targetId, newName));
+  }, [onLinkRewriteChain]);
+
+  const renameNoteNow = async (targetId: string, newName: string): Promise<RenameNoteResult> => {
     const { docs: liveDocs, activeDocId } = getLiveDocsSnapshot();
-    const doc = liveDocs[index];
+    const doc = liveDocs.find((entry) => entry.id === targetId);
     if (!doc) return { renamed: false, linkRewriteSkipped: false };
 
     const trimmed = newName.trim();
@@ -1519,11 +1550,10 @@ export function useFileSystem(
     const oldTitleIsAmbiguous = oldTitleKey !== ""
       && liveDocs.filter((entry) => normalizeNoteTitle(entry.fileName) === oldTitleKey).length > 1;
 
-    const now = Date.now();
     const rewritten = oldTitleIsAmbiguous
-      ? new Map<string, string>()
-      : await rewriteLinksToNote(doc.id, oldName, trimmed, liveDocs, activeDocId, now);
-
+      ? new Map<string, { content: string; updatedAt: number }>()
+      : await rewriteLinksToNote(doc.id, oldName, trimmed, liveDocs, activeDocId);
+    const now = Date.now();
 
     markNoteTitleChanged(doc.id);
     // Renaming a note does not open it. Passing the renamed id here made it the
@@ -1541,20 +1571,30 @@ export function useFileSystem(
       // it here keeps memory == disk even if a peer body landed mid-rename;
       // that conflict is resolved at the disk level (LWW + .conflicts backup),
       // not by preferring the in-memory peer copy over what was just written.
-      return { ...entry, content: updated, updatedAt: now };
+      return { ...entry, content: updated.content, updatedAt: Math.max(entry.updatedAt, updated.updatedAt) };
     }), activeId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
     emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true);
     return { renamed: true, linkRewriteSkipped: oldTitleIsAmbiguous };
-  }, [getLiveDocsSnapshot, notesSortOrder, rewriteLinksToNote, setActiveIndex, setDocs]);
+  };
+  renameNoteNowRef.current = renameNoteNow;
 
   // An auto-title follows the first line, so editing it changed the title and
   // broke every [[link]] to the note. Called once the note is left, with the
   // title it had when opened, so the titles passed through while typing never
   // touch other notes. A title another note already holds is left alone, as
   // links to it could then mean either note.
-  const relinkRetitledNote = useCallback(async (docId: string, titleAtOpen: string): Promise<void> => {
+  const relinkRetitledNote = useCallback((docId: string, titleAtOpen: string): Promise<void> => (
+    onLinkRewriteChain(() => relinkRetitledNoteNowRef.current(docId, titleAtOpen))
+  ), [onLinkRewriteChain]);
+
+  const relinkRetitledNoteNow = async (docId: string, titleAtOpen: string): Promise<void> => {
     if (await flushDocSaveRef?.current?.(docId) === false) return;
-    const { docs: liveDocs, activeDocId } = getLiveDocsSnapshot();
+    // The store, not docsRef: the flush just committed the title the save
+    // derived, and docsRef catches up only at the next render, so a switch
+    // made right after typing read the old title and skipped the relink.
+    const snapshot = libraryStore.getSnapshot();
+    const liveDocs = snapshot.docs as NoteDoc[];
+    const activeDocId = snapshot.activeNoteId;
     const doc = liveDocs.find((entry) => entry.id === docId);
     if (!doc || doc.customName) return;
     const oldKey = normalizeNoteTitle(titleAtOpen);
@@ -1564,14 +1604,16 @@ export function useFileSystem(
     if (!oldKey || !newKey || oldKey === newKey || isDefaultDocumentTitle(titleAtOpen)) return;
     if (liveDocs.some((entry) => entry.id !== docId && [oldKey, newKey].includes(normalizeNoteTitle(entry.fileName)))) return;
 
-    const now = Date.now();
-    const rewritten = await rewriteLinksToNote(docId, titleAtOpen, doc.fileName, liveDocs, activeDocId, now);
+    const rewritten = await rewriteLinksToNote(docId, titleAtOpen, doc.fileName, liveDocs, activeDocId);
     if (rewritten.size === 0) return;
     sortAndPersistDocs((prev) => prev.map((entry) => {
       const updated = rewritten.get(entry.id);
-      return updated === undefined ? entry : { ...entry, content: updated, updatedAt: now };
+      return updated === undefined
+        ? entry
+        : { ...entry, content: updated.content, updatedAt: Math.max(entry.updatedAt, updated.updatedAt) };
     }), libraryStore.getSnapshot().activeNoteId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
-  }, [flushDocSaveRef, getLiveDocsSnapshot, locale, notesSortOrder, rewriteLinksToNote, setActiveIndex, setDocs]);
+  };
+  relinkRetitledNoteNowRef.current = relinkRetitledNoteNow;
 
   const toggleNotePinned = useCallback((index: number) => {
     const doc = docsRef.current[index];
