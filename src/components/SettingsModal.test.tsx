@@ -11,7 +11,7 @@ const { SettingsModal } = await import("./SettingsModal");
 
 afterEach(cleanup);
 
-const trashed: TrashedNote = {
+const baseNote: TrashedNote = {
   id: "n1",
   fileName: "Weekly plan",
   originalFilePath: "C:/notes/n1.md",
@@ -22,7 +22,7 @@ const trashed: TrashedNote = {
   updatedAt: 0,
 };
 
-function renderTrashTab() {
+function renderTrashTab(trashed: TrashedNote = baseNote) {
   const onPermanentlyDeleteNote = vi.fn(() => Promise.resolve());
   const onEmptyTrash = vi.fn(() => Promise.resolve());
   render(
@@ -70,6 +70,13 @@ describe("SettingsModal trash", () => {
     fireEvent.click(deletes[deletes.length - 1]);
     await waitFor(() => expect(onPermanentlyDeleteNote).toHaveBeenCalledWith("n1"));
     expect(onEmptyTrash).not.toHaveBeenCalled();
+  });
+
+  // String.replace reads $& and friends in a plain replacement string.
+  it("shows a note name with dollar patterns as written", async () => {
+    renderTrashTab({ ...baseNote, fileName: "Q1 $& $' plan" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(`Permanently delete "Q1 $& $' plan"?`)).toBeTruthy();
   });
 
   it("still asks before emptying the whole trash", async () => {
