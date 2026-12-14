@@ -91,12 +91,33 @@ export const NotenTable = Table.extend({
   renderMarkdown: (node, h) => renderTableToMarkdown(node, withEscapedCellPipes(h)),
 
   addProseMirrorPlugins() {
+    // transformPasted also runs for drops, where the drop point decides whether
+    // the content lands in a cell, not the selection. handleDOMEvents runs
+    // ahead of ProseMirror's own drop handler in the same listener, so the
+    // point read there holds for exactly that drop.
+    let dropInCell: boolean | null = null;
     return [
       ...(this.parent?.() ?? []),
       new Plugin({
         key: new PluginKey("notenTableCellPaste"),
         props: {
-          transformPasted: (slice, view) => (inTableCell(view.state.selection) ? flattenForCell(slice, true) : slice),
+          handleDOMEvents: {
+            drop: (view, event) => {
+              const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+              if (at) {
+                dropInCell = posInTableCell(view.state.doc.resolve(at.pos));
+                queueMicrotask(() => {
+                  dropInCell = null;
+                });
+              }
+              return false;
+            },
+          },
+          // A drop never reaches prosemirror-tables' paste handler, so it keeps no cells.
+          transformPasted: (slice, view) => {
+            if (dropInCell !== null) return dropInCell ? flattenForCell(slice) : slice;
+            return inTableCell(view.state.selection) ? flattenForCell(slice, true) : slice;
+          },
         },
       }),
     ];

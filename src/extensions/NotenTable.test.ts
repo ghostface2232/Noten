@@ -147,6 +147,63 @@ describe("table cells", () => {
     expect(editor.getMarkdown()).toContain("xa<br>bx");
   });
 
+  // transformPasted also runs for drops, where the drop point, not the caret,
+  // decides whether the content lands in a cell.
+  describe("dropped content", () => {
+    function dropList(caretIn: string, dropOn: string): Editor {
+      const editor = new Editor({
+        extensions: [NotenStarterKit, Markdown, NotenImage, NotenTable, TableRow, NotenTableCell, NotenTableHeader],
+        content: "para\n\n| h1 | h2 |\n| --- | --- |\n| xx | yy |\n",
+        contentType: "markdown",
+      } as ConstructorParameters<typeof Editor>[0]);
+      const textPos = (text: string) => {
+        let found = -1;
+        editor.state.doc.descendants((node, p) => {
+          if (node.isText && node.text === text) found = p + 1;
+        });
+        return found;
+      };
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, textPos(caretIn))));
+      const at = textPos(dropOn);
+      editor.view.posAtCoords = () => ({ pos: at, inside: -1 });
+      const html = "<ul><li>a</li><li>b</li></ul>";
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { files: [], types: ["text/html"], getData: (type: string) => (type === "text/html" ? html : "") },
+      });
+      editor.view.dom.dispatchEvent(event);
+      return editor;
+    }
+
+    it("keep a list dropped outside the table while the caret is in a cell", () => {
+      const editor = dropList("xx", "para");
+      expect(tableCount(editor)).toBe(1);
+      let lists = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "bulletList") lists++;
+      });
+      expect(lists).toBe(1);
+    });
+
+    it("flatten a list dropped onto a cell while the caret is outside the table", () => {
+      const editor = dropList("para", "xx");
+      expect(tableCount(editor)).toBe(1);
+      expect(editor.getMarkdown()).toContain("xa<br>bx");
+    });
+
+    it("leave a later paste to the caret", async () => {
+      const editor = dropList("para", "para");
+      await Promise.resolve();
+      let pos = -1;
+      editor.state.doc.descendants((node, p) => {
+        if (node.isText && node.text === "yy") pos = p + 1;
+      });
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)));
+      editor.view.pasteHTML("<ul><li>c</li><li>d</li></ul>");
+      expect(editor.getMarkdown()).toContain("yc<br>dy");
+    });
+  });
+
   // Flattening a copied cell range into paragraphs made prosemirror-tables
   // miss it, and every cell landed in the one cell under the caret.
   it("paste a copied cell range over the cells", () => {
