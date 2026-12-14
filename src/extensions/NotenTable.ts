@@ -96,7 +96,7 @@ export const NotenTable = Table.extend({
       new Plugin({
         key: new PluginKey("notenTableCellPaste"),
         props: {
-          transformPasted: (slice, view) => (inTableCell(view.state.selection) ? flattenForCell(slice) : slice),
+          transformPasted: (slice, view) => (inTableCell(view.state.selection) ? flattenForCell(slice, true) : slice),
         },
       }),
     ];
@@ -107,18 +107,21 @@ export const NotenTable = Table.extend({
  * Turns pasted or dropped content into what a cell holds: each textblock
  * becomes a paragraph and images stay, everything else is unwrapped. Without
  * this, a list or quote pasted into a cell did not fit, and ProseMirror made
- * room by closing the table around it, splitting the table in two. Copied
- * cells or rows keep their structure, with each cell flattened, so
- * prosemirror-tables still pastes them over the cells.
+ * room by closing the table around it, splitting the table in two.
+ *
+ * With `keepCells`, a slice made only of table nodes (copied cells or rows)
+ * keeps its structure, with each cell flattened, so prosemirror-tables still
+ * pastes it over the cells. Only a paste that reaches that plugin may keep
+ * cells; anything else inserting the table would split the one around it.
  */
-export function flattenForCell(slice: Slice): Slice {
+export function flattenForCell(slice: Slice, keepCells = false): Slice {
   let fits = true;
-  let tabular = false;
+  let onlyTable = slice.content.childCount > 0;
   slice.content.forEach((node) => {
-    if (node.type.spec.tableRole) tabular = true;
-    else if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
+    if (!node.type.spec.tableRole) onlyTable = false;
+    if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
   });
-  if (tabular) return new Slice(flattenCells(slice.content), slice.openStart, slice.openEnd);
+  if (keepCells && onlyTable) return new Slice(flattenCells(slice.content), slice.openStart, slice.openEnd);
   if (fits) return slice;
   return sliceOf(cellBlocks(slice.content));
 }

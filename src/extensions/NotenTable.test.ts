@@ -94,12 +94,24 @@ describe("table cells", () => {
   });
 
   // MarkdownPaste replaces the selection itself, past transformPasted.
-  it("flatten pasted Markdown before it reaches a cell", () => {
+  it.each([
+    ["a list and a heading", "- one\n- two\n\n# Title", "one<br>two<br>Title"],
+    ["a table", "| x | y |\n| --- | --- |\n| 1 | 2 |", "x<br>y<br>1<br>2"],
+  ])("flatten pasted Markdown holding %s before it reaches a cell", (_name, markdown, cellText) => {
     const editor = editorWithCaretInCell();
-    const parsed = editor.schema.nodeFromJSON(editor.markdown!.parse("- one\n- two\n\n# Title"));
+    const parsed = editor.schema.nodeFromJSON(editor.markdown!.parse(markdown));
     editor.view.dispatch(editor.state.tr.replaceSelection(flattenForCell(new Slice(parsed.content, 0, 0))));
     expect(tableCount(editor)).toBe(1);
-    expect(editor.getMarkdown()).toContain("one<br>two<br>Title");
+    expect(editor.getMarkdown()).toContain(cellText);
+  });
+
+  // The parser lifts a list or rule out of a pasted cell, so a web table
+  // arrives as tables mixed with other blocks; pastedCells reads only a slice
+  // that starts with cells.
+  it("flatten a pasted table mixed with other blocks", () => {
+    const editor = editorWithCaretInCell();
+    editor.view.pasteHTML("<table><tr><td colspan=2><ul><li>q</li></ul></td></tr><tr><td><hr></td><td>z</td></tr></table>");
+    expect(tableCount(editor)).toBe(1);
   });
 
   // Flattening a copied cell range into paragraphs made prosemirror-tables
