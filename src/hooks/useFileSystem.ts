@@ -1560,7 +1560,13 @@ export function useFileSystem(
   const adoptRewrite = (entry: NoteDoc, updated: { content: string; updatedAt: number } | undefined): NoteDoc => (
     !updated || entry.updatedAt > updated.updatedAt
       ? entry
-      : { ...entry, content: updated.content, updatedAt: updated.updatedAt }
+      : {
+        ...entry,
+        content: updated.content,
+        // Peers derive an auto-title from the body they adopt; so does this window.
+        fileName: entry.customName ? entry.fileName : deriveTitle(updated.content) || entry.fileName,
+        updatedAt: updated.updatedAt,
+      }
   );
 
   const renameNoteNow = async (targetId: string, newName: string): Promise<RenameNoteResult> => {

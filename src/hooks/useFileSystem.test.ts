@@ -2036,6 +2036,19 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.content).toBe("typed see [[Old]]");
   });
 
+  // Peers derive the auto-title of a body they adopt, so the writer must too.
+  it("follows a rewritten first line with the note's auto-title", async () => {
+    readMock.mockImplementation(async () => "[[Old]] memo");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { fileName: "[[Old]] memo", content: "[[Old]] memo" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.fileName).toBe("[[New]] memo");
+  });
+
   // Two rewrites at once each read the note before the other wrote it, and
   // the second write dropped the first one's link.
   it("runs link rewrites one after another", async () => {
