@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { inTableCell } from "./NotenTable";
 
 export const DEFAULT_MERMAID_SNIPPET = "flowchart TD\n  A[Start] --> B[End]";
 
@@ -11,6 +12,10 @@ function isEmptyParentBlock(editor: Editor): boolean {
 }
 
 export function insertMermaidCodeBlock(editor: Editor) {
+  // A cell cannot hold a code block; without this the template text still
+  // lands in the cell after setCodeBlock fails.
+  if (inTableCell(editor.state.selection)) return;
+
   const shouldInsertTemplate = isEmptyParentBlock(editor);
 
   if (editor.isActive("codeBlock")) {

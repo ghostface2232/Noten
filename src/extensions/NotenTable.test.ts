@@ -8,6 +8,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { Markdown } from "@tiptap/markdown";
 import { NotenTable, NotenTableCell, NotenTableHeader, flattenForCell } from "./NotenTable";
 import { NotenImage } from "./NotenImage";
+import { insertMermaidCodeBlock } from "./mermaidCommands";
 import { t } from "../i18n";
 
 vi.mock("./ImageDrop", () => ({ pickAndInsertImage: vi.fn() }));
@@ -70,6 +71,16 @@ describe("table cells", () => {
     const at = editor.state.selection.from;
     item!.command({ editor, range: { from: at, to: at } });
     expect(tableCount(editor)).toBe(1);
+  });
+
+  // setCodeBlock fails in a cell, but the chain still inserted the template.
+  it("ignore the Mermaid insert in an empty cell", () => {
+    const editor = editorWithCaretInCell();
+    const { from } = editor.state.selection;
+    editor.view.dispatch(editor.state.tr.delete(from - 1, from + 1));
+    const before = editor.getMarkdown();
+    insertMermaidCodeBlock(editor);
+    expect(editor.getMarkdown()).toBe(before);
   });
 
   it.each([
