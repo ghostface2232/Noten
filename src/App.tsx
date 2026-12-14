@@ -6,9 +6,6 @@ import {
   mergeClasses,
   Button,
   Tooltip,
-  Dialog,
-  DialogSurface,
-  tokens,
 } from "@fluentui/react-components";
 import {
   FolderAddRegular,
@@ -40,6 +37,7 @@ import { StatusBar } from "./components/StatusBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { BacklinksPanel } from "./components/BacklinksPanel";
 import { SidePanelTabs } from "./components/SidePanelTabs";
+import { NotesDirConflictDialog, type NotesDirConflict, type NotesDirConflictChoice } from "./components/NotesDirConflictDialog";
 import { collectTags, findBacklinks, NoteRefIndex, type Backlink, type NoteTag } from "./utils/noteRefs";
 import type { PaletteCommand } from "./utils/paletteItems";
 import { openNewWindow } from "./utils/newWindow";
@@ -169,11 +167,7 @@ const EDITOR_MIN_WIDTH = 600;
 const WINDOW_MIN_HEIGHT = 620;
 type FloatingEditorControl = "search" | "goto" | null;
 
-type NotesDirConflictChoice = "replace-with-current" | "use-selected-only" | "merge" | null;
-
-interface NotesDirConflictDialogState {
-  path: string;
-  allowUseSelectedOnly: boolean;
+interface NotesDirConflictDialogState extends NotesDirConflict {
   resolve: (choice: NotesDirConflictChoice) => void;
 }
 
@@ -2176,100 +2170,12 @@ function App() {
         </div>
       </div>
 
-      <Dialog
-        open={notesDirConflict !== null}
-        onOpenChange={(_, data) => {
-          if (!data.open) resolveNotesDirConflictChoice(null);
-        }}
-      >
-        <DialogSurface
-          style={{
-            maxWidth: "420px",
-            padding: "24px 22px 18px",
-            borderRadius: "12px",
-            background: isDarkMode ? "rgba(32,32,32,0.92)" : "rgba(255,255,255,0.92)",
-            backdropFilter: "saturate(120%) blur(60px)",
-            WebkitBackdropFilter: "saturate(120%) blur(60px)",
-            border: `1px solid ${isDarkMode ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)"}`,
-            boxShadow: isDarkMode ? "0 24px 64px rgba(0,0,0,0.48)" : "0 24px 64px rgba(0,0,0,0.18)",
-          }}
-        >
-          <div style={{ fontSize: "16px", fontWeight: 600, color: tokens.colorNeutralForeground1, userSelect: "none" }}>
-            {t("settings.notesDirectory.conflictTitle", locale)}
-          </div>
-          <div
-            style={{
-              fontSize: "12px",
-              color: tokens.colorNeutralForeground3,
-              marginTop: "10px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              userSelect: "none",
-            }}
-          >
-            {notesDirConflict?.path}
-          </div>
-          <div style={{ display: "grid", gap: "8px", marginTop: "22px" }}>
-            <Tooltip
-              content={t("settings.notesDirectory.replaceWithCurrentHelp", locale)}
-              relationship="description"
-              positioning="above"
-              appearance={isDarkMode ? "inverted" : undefined}
-            >
-              <Button
-                size="medium"
-                appearance="subtle"
-                onClick={() => resolveNotesDirConflictChoice("replace-with-current")}
-                style={{ justifyContent: "flex-start", color: tokens.colorPaletteRedForeground1 }}
-              >
-                {t("dialog.replaceWithCurrent", locale)}
-              </Button>
-            </Tooltip>
-            {notesDirConflict?.allowUseSelectedOnly !== false && (
-              <Tooltip
-                content={t("settings.notesDirectory.useSelectedOnlyHelp", locale)}
-                relationship="description"
-                positioning="above"
-                appearance={isDarkMode ? "inverted" : undefined}
-              >
-                <Button
-                  size="medium"
-                  appearance="subtle"
-                  onClick={() => resolveNotesDirConflictChoice("use-selected-only")}
-                  style={{ justifyContent: "flex-start", color: tokens.colorPaletteRedForeground1 }}
-                >
-                  {t("dialog.useSelectedOnly", locale)}
-                </Button>
-              </Tooltip>
-            )}
-            <Tooltip
-              content={t("settings.notesDirectory.mergeHelp", locale)}
-              relationship="description"
-              positioning="above"
-              appearance={isDarkMode ? "inverted" : undefined}
-            >
-              <Button
-                size="medium"
-                appearance="subtle"
-                className={styles.notesDirMergeButton}
-                onClick={() => resolveNotesDirConflictChoice("merge")}
-              >
-                {t("dialog.merge", locale)}
-              </Button>
-            </Tooltip>
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "6px" }}>
-              <Button
-                size="medium"
-                appearance="subtle"
-                onClick={() => resolveNotesDirConflictChoice(null)}
-              >
-                {t("trash.cancel", locale)}
-              </Button>
-            </div>
-          </div>
-        </DialogSurface>
-      </Dialog>
+      <NotesDirConflictDialog
+        conflict={notesDirConflict}
+        locale={locale}
+        isDarkMode={isDarkMode}
+        onChoose={resolveNotesDirConflictChoice}
+      />
 
       <SettingsModal
         open={settingsOpen}
