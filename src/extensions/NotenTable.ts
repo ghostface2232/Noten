@@ -110,7 +110,7 @@ export const NotenTable = Table.extend({
  * this, a list or quote pasted into a cell did not fit, and ProseMirror made
  * room by closing the table around it, splitting the table in two.
  *
- * With `keepCells`, a slice made only of table nodes (copied cells or rows)
+ * With `keepCells`, a slice of copied cells or rows, or of exactly one table,
  * keeps its structure, with each cell flattened, so prosemirror-tables still
  * pastes it over the cells. Only a paste that reaches that plugin may keep
  * cells; anything else inserting the table would split the one around it.
@@ -119,7 +119,9 @@ export function flattenForCell(slice: Slice, keepCells = false): Slice {
   let fits = true;
   let onlyTable = slice.content.childCount > 0;
   slice.content.forEach((node) => {
-    if (!node.type.spec.tableRole) onlyTable = false;
+    // prosemirror-tables reads cells from rows, cells or one whole table only.
+    const role = node.type.spec.tableRole;
+    if (!role || (role === "table" && slice.content.childCount > 1)) onlyTable = false;
     if (!node.isInline && node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
   });
   if (keepCells && onlyTable) return new Slice(flattenCells(slice.content), slice.openStart, slice.openEnd);

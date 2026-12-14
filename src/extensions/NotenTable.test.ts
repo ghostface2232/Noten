@@ -127,6 +127,15 @@ describe("table cells", () => {
     expect(tableCount(editor)).toBe(1);
   });
 
+  // prosemirror-tables reads only one table's cells, so two tables kept as
+  // tables fell through to a plain insert that split the table around them.
+  it("flatten two pasted tables into the cell", () => {
+    const editor = editorWithCaretInCell();
+    editor.view.pasteHTML("<table><tr><td>a</td></tr></table><table><tr><td>b</td></tr></table>");
+    expect(tableCount(editor)).toBe(1);
+    expect(editor.getMarkdown()).toContain("xa<br>bx");
+  });
+
   // Flattening a copied cell range into paragraphs made prosemirror-tables
   // miss it, and every cell landed in the one cell under the caret.
   it("paste a copied cell range over the cells", () => {
