@@ -784,6 +784,38 @@ describe("useFileSystem — active-target flush verdicts", () => {
   });
 });
 
+describe("useFileSystem — restoring several notes in a row", () => {
+  const entry = (id: string): TrashedNote => ({
+    id,
+    fileName: id,
+    originalFilePath: `/notes/${id}.md`,
+    trashFilePath: `/notes/.trash/${id}.md`,
+    trashedAt: 2000,
+    groupId: null,
+    createdAt: 1000,
+    updatedAt: 1500,
+    pinned: false,
+  });
+
+  // Undo restores each note in turn, and each restore opens its note. The
+  // next one pruned the previous as an empty note being left, deleting a
+  // note the user had just asked back, past the trash.
+  it("keeps an empty note restored just before", async () => {
+    readMock.mockImplementation(async (path: string) => (path.includes("t1") ? "" : "body"));
+    const { result } = renderFs({
+      docs: [makeDoc("a", { content: "kept" })],
+      trashedNotes: [entry("t1"), entry("t2")],
+    });
+
+    await act(async () => {
+      await result.current.restoreNote("t1");
+      await result.current.restoreNote("t2", { keepLeaving: true });
+    });
+
+    expect(libraryStore.getSnapshot().docs.map((doc) => doc.id).sort()).toEqual(["a", "t1", "t2"]);
+  });
+});
+
 // deleteNote — three distinct safety nets:
 //   1. trash copyFile failure → deletion aborted (no orphan removal).
 //   2. cancelDocSave runs before disk work → no stale autosave.
