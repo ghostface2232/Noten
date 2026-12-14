@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import StarterKit from "@tiptap/starter-kit";
+import { Slice } from "@tiptap/pm/model";
+import { CellSelection } from "@tiptap/pm/tables";
+import { NotenStarterKit } from "./CodeSpanFence";
 import { TableRow } from "@tiptap/extension-table-row";
 import { Markdown } from "@tiptap/markdown";
-import { NotenTable, NotenTableCell, NotenTableHeader } from "./NotenTable";
+import { NotenTable, NotenTableCell, NotenTableHeader, flattenForCell } from "./NotenTable";
 import { NotenImage } from "./NotenImage";
 import { t } from "../i18n";
 
@@ -18,7 +20,7 @@ const { getSlashItems } = await import("./SlashCommands");
 
 function editorWithCaretInCell(): Editor {
   const editor = new Editor({
-    extensions: [StarterKit, Markdown, NotenImage, NotenTable, TableRow, NotenTableCell, NotenTableHeader],
+    extensions: [NotenStarterKit, Markdown, NotenImage, NotenTable, TableRow, NotenTableCell, NotenTableHeader],
     content: "| h1 | h2 |\n| --- | --- |\n| xx | yy |\n",
     contentType: "markdown",
   } as ConstructorParameters<typeof Editor>[0]);
@@ -46,6 +48,7 @@ describe("table cells", () => {
     ["heading", (e: Editor) => e.chain().focus().setHeading({ level: 1 }).run()],
     ["code block", (e: Editor) => e.chain().focus().toggleCodeBlock().run()],
     ["blockquote", (e: Editor) => e.chain().focus().toggleBlockquote().run()],
+    ["horizontal rule", (e: Editor) => e.chain().focus().setHorizontalRule().run()],
   ])("refuse a %s", (_name, run) => {
     const editor = editorWithCaretInCell();
     expect(run(editor)).toBe(false);
@@ -78,5 +81,46 @@ describe("table cells", () => {
     editor.view.pasteHTML(html);
     expect(tableCount(editor)).toBe(1);
     expect(editor.getMarkdown()).toContain(cellText);
+  });
+
+  it("ignore the --- input rule instead of splitting the table", () => {
+    const editor = editorWithCaretInCell();
+    const { from } = editor.state.selection;
+    editor.view.dispatch(editor.state.tr.insertText("--", from - 1, from + 1));
+    const at = editor.state.selection.from;
+    const handled = editor.view.someProp("handleTextInput", (f) => f(editor.view, at, at, "-", () => editor.state.tr));
+    if (!handled) editor.view.dispatch(editor.state.tr.insertText("-", at));
+    expect(tableCount(editor)).toBe(1);
+  });
+
+  // MarkdownPaste replaces the selection itself, past transformPasted.
+  it("flatten pasted Markdown before it reaches a cell", () => {
+    const editor = editorWithCaretInCell();
+    const parsed = editor.schema.nodeFromJSON(editor.markdown!.parse("- one\n- two\n\n# Title"));
+    editor.view.dispatch(editor.state.tr.replaceSelection(flattenForCell(new Slice(parsed.content, 0, 0))));
+    expect(tableCount(editor)).toBe(1);
+    expect(editor.getMarkdown()).toContain("one<br>two<br>Title");
+  });
+
+  // Flattening a copied cell range into paragraphs made prosemirror-tables
+  // miss it, and every cell landed in the one cell under the caret.
+  it("paste a copied cell range over the cells", () => {
+    const editor = new Editor({
+      extensions: [NotenStarterKit, Markdown, NotenImage, NotenTable, TableRow, NotenTableCell, NotenTableHeader],
+      content: "| h1 | h2 |\n| --- | --- |\n| aa | bb |\n| cc | dd |\n",
+      contentType: "markdown",
+    } as ConstructorParameters<typeof Editor>[0]);
+    const cellPos = (text: string) => {
+      let found = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (found < 0 && (node.type.name === "tableCell" || node.type.name === "tableHeader") && node.textContent === text) found = pos;
+      });
+      return found;
+    };
+    const { dom } = editor.view.serializeForClipboard(CellSelection.create(editor.state.doc, cellPos("aa"), cellPos("bb")).content());
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, cellPos("cc") + 2)));
+    editor.view.pasteHTML(dom.innerHTML);
+    expect(tableCount(editor)).toBe(1);
+    expect(editor.getMarkdown()).toMatch(/\|\s*aa\s*\|\s*bb\s*\|\n\|\s*aa\s*\|\s*bb\s*\|/);
   });
 });

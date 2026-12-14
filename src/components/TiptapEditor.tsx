@@ -52,7 +52,7 @@ import IncrementalMarkdown from "../extensions/IncrementalMarkdown";
 import { NotenImage, NotenInlineImage } from "../extensions/NotenImage";
 import { RawMarkdown } from "../extensions/RawMarkdown";
 import { isImageNodeName } from "../utils/imageNode";
-import { NotenTable, NotenTableCell, NotenTableHeader } from "../extensions/NotenTable";
+import { NotenTable, NotenTableCell, NotenTableHeader, flattenForCell, inTableCell } from "../extensions/NotenTable";
 import { createNotenTaskItem } from "../extensions/NotenTaskItem";
 import NotenTaskList from "../extensions/NotenTaskList";
 import TableNodeSelect from "../extensions/TableNodeSelect";
@@ -345,7 +345,9 @@ const MarkdownPaste = Extension.create({
             event.preventDefault();
 
             const { tr } = view.state;
-            tr.replaceSelection(new Slice(doc.content, 0, 0));
+            const slice = new Slice(doc.content, 0, 0);
+            // Replaces the slice transformPasted saw, so it must flatten too.
+            tr.replaceSelection(inTableCell(view.state.selection) ? flattenForCell(slice) : slice);
             view.dispatch(tr.scrollIntoView());
             requestAnimationFrame(() => {
               refreshSpellcheckMarkers(editor, true);

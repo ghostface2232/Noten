@@ -1,6 +1,6 @@
 import type { MarkdownRendererHelpers } from "@tiptap/core";
 import { Plugin, PluginKey, type Selection } from "@tiptap/pm/state";
-import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Table, renderTableToMarkdown } from "@tiptap/extension-table";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
@@ -107,17 +107,48 @@ export const NotenTable = Table.extend({
  * Turns pasted or dropped content into what a cell holds: each textblock
  * becomes a paragraph and images stay, everything else is unwrapped. Without
  * this, a list or quote pasted into a cell did not fit, and ProseMirror made
- * room by closing the table around it, splitting the table in two.
+ * room by closing the table around it, splitting the table in two. Copied
+ * cells or rows keep their structure, with each cell flattened, so
+ * prosemirror-tables still pastes them over the cells.
  */
-function flattenForCell(slice: Slice): Slice {
+export function flattenForCell(slice: Slice): Slice {
   let fits = true;
+  let tabular = false;
   slice.content.forEach((node) => {
-    if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
+    if (node.type.spec.tableRole) tabular = true;
+    else if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
   });
+  if (tabular) return new Slice(flattenCells(slice.content), slice.openStart, slice.openEnd);
   if (fits) return slice;
+  return sliceOf(cellBlocks(slice.content));
+}
 
+function flattenCells(fragment: Fragment): Fragment {
+  const children: ProseMirrorNode[] = [];
+  fragment.forEach((node) => {
+    const role = node.type.spec.tableRole;
+    if (role === "cell" || role === "header_cell") {
+      const blocks = cellBlocks(node.content);
+      children.push(node.copy(Fragment.fromArray(blocks.length > 0 ? blocks : [node.type.schema.nodes.paragraph.create()])));
+    } else if (role) {
+      children.push(node.copy(flattenCells(node.content)));
+    } else {
+      children.push(node);
+    }
+  });
+  return Fragment.fromArray(children);
+}
+
+function sliceOf(blocks: ProseMirrorNode[]): Slice {
+  if (blocks.length === 0) return Slice.empty;
+  const fragment = Fragment.fromArray(blocks);
+  const open = (node: ProseMirrorNode | null) => (node?.type.name === "paragraph" ? 1 : 0);
+  return new Slice(fragment, open(fragment.firstChild), open(fragment.lastChild));
+}
+
+function cellBlocks(content: Fragment): ProseMirrorNode[] {
   const blocks: ProseMirrorNode[] = [];
-  slice.content.descendants((node) => {
+  content.descendants((node) => {
     if (node.type.name === "image") {
       blocks.push(node);
       return false;
@@ -135,10 +166,7 @@ function flattenForCell(slice: Slice): Slice {
     }
     return false;
   });
-  if (blocks.length === 0) return Slice.empty;
-  const fragment = Fragment.fromArray(blocks);
-  const open = (node: ProseMirrorNode | null) => (node?.type.name === "paragraph" ? 1 : 0);
-  return new Slice(fragment, open(fragment.firstChild), open(fragment.lastChild));
+  return blocks;
 }
 
 // A GFM cell is one line of inline content: the serializer joins a cell's
@@ -160,9 +188,12 @@ export const NotenTableHeader = TableHeader.extend({ content: CELL_CONTENT });
  * would fit the block in by closing the table, splitting it in two.
  */
 export function inTableCell(selection: Selection): boolean {
-  const { $from } = selection;
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const role = $from.node(depth).type.spec.tableRole;
+  return posInTableCell(selection.$from);
+}
+
+export function posInTableCell($pos: ResolvedPos): boolean {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const role = $pos.node(depth).type.spec.tableRole;
     if (role === "cell" || role === "header_cell") return true;
   }
   return false;

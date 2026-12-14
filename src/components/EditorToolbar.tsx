@@ -683,7 +683,7 @@ function EditorToolbarImpl({
                 () => editor?.chain().focus().toggleBlockquote().run(),
                 state.blockquote)}
               {tb(i("tool.hr"), <LineHorizontal1Regular />,
-                () => { if (editor && !inTableCell(editor.state.selection)) editor.chain().focus().setHorizontalRule().run(); },
+                () => editor?.chain().focus().setHorizontalRule().run(),
                 false)}
               {tb(i("tool.codeBlock"), <CodeBlockRegular />,
                 () => editor?.chain().focus().toggleCodeBlock().run(),
