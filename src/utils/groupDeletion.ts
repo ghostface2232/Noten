@@ -35,16 +35,16 @@ export async function undoNoteDelete(
   noteIds: string[],
   group: DeletedGroup | undefined,
   deps: {
-    restoreNote: (noteId: string, keepLeaving: boolean) => Promise<void>;
+    restoreNote: (noteId: string, keepIfLeaving: readonly string[]) => Promise<void>;
     isLive: (noteId: string) => boolean;
     createGroup: (name: string, noteIds: string[]) => void;
   },
 ): Promise<void> {
   // Sequential: each restore commits the doc list before the next runs, and
   // the last restored note ends up active. Each restore opens its note, so
-  // the next would prune an empty one as a note being left: only the note
-  // open before the undo may be.
-  for (const [index, id] of noteIds.entries()) await deps.restoreNote(id, index > 0);
+  // the next would prune an empty one as a note being left: only a note that
+  // is not one of the undo's may be.
+  for (const id of noteIds) await deps.restoreNote(id, noteIds);
   if (!group) return;
   const restored = noteIds.filter(deps.isLive);
   if (restored.length > 0) deps.createGroup(group.name, restored);

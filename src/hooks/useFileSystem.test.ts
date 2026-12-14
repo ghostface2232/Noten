@@ -809,10 +809,27 @@ describe("useFileSystem — restoring several notes in a row", () => {
 
     await act(async () => {
       await result.current.restoreNote("t1");
-      await result.current.restoreNote("t2", { keepLeaving: true });
+      await result.current.restoreNote("t2", { keepIfLeaving: ["t1", "t2"] });
     });
 
     expect(libraryStore.getSnapshot().docs.map((doc) => doc.id).sort()).toEqual(["a", "t1", "t2"]);
+  });
+
+  // The first restore can do nothing (another window already took the note
+  // out of trash); the empty note open before the undo is still not the undo's.
+  it("still prunes the empty note that was open before the undo", async () => {
+    readMock.mockImplementation(async () => "body");
+    const { result } = renderFs({
+      docs: [makeDoc("a", { content: "" }), makeDoc("b", { content: "kept" })],
+      trashedNotes: [entry("t2")],
+    });
+
+    await act(async () => {
+      await result.current.restoreNote("t1", { keepIfLeaving: ["t1", "t2"] });
+      await result.current.restoreNote("t2", { keepIfLeaving: ["t1", "t2"] });
+    });
+
+    expect(libraryStore.getSnapshot().docs.map((doc) => doc.id).sort()).toEqual(["b", "t2"]);
   });
 });
 

@@ -889,8 +889,8 @@ function App() {
     if (deleteUndoTimerRef.current) clearTimeout(deleteUndoTimerRef.current);
   }, []);
 
-  const handleRestoreNote = useCallback(async (noteId: string, keepLeaving = false) => {
-    await fs.restoreNote(noteId, { keepLeaving });
+  const handleRestoreNote = useCallback(async (noteId: string, keepIfLeaving?: readonly string[]) => {
+    await fs.restoreNote(noteId, { keepIfLeaving });
     reportNoteNotRestored(noteId);
   }, [fs.restoreNote]);
 

@@ -242,7 +242,7 @@ export interface FileSystemActions {
   setNotesPinned: (noteIds: string[], pinned: boolean) => void;
   setNoteColor: (index: number, color: NoteColorId | null) => void;
   setNotesColor: (noteIds: string[], color: NoteColorId | null) => void;
-  restoreNote: (trashedNoteId: string, options?: { keepLeaving?: boolean }) => Promise<void>;
+  restoreNote: (trashedNoteId: string, options?: { keepIfLeaving?: readonly string[] }) => Promise<void>;
   permanentlyDeleteNote: (trashedNoteId: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
 }
@@ -1734,9 +1734,9 @@ export function useFileSystem(
   // one generation-bound commit. An empty auto-titled doc the user is leaving
   // is pruned inside the same transaction so its removal and the restore land
   // in the same commit.
-  // `keepLeaving`: the note being left was itself just restored, by the same
-  // undo, and is not pruned however empty it is.
-  const restoreNote = useCallback(async (trashedNoteId: string, options?: { keepLeaving?: boolean }) => {
+  // `keepIfLeaving`: notes that, if being left, are not pruned however empty:
+  // an undo's own notes, each opened by its restore.
+  const restoreNote = useCallback(async (trashedNoteId: string, options?: { keepIfLeaving?: readonly string[] }) => {
     if (!trashedNotesRef.current?.some((note) => note.id === trashedNoteId)) return;
     // The leaving doc is not the subject of this transition, so a failed or
     // structurally-false flush must not turn Restore into a silent no-op: it
@@ -1752,7 +1752,8 @@ export function useFileSystem(
     const leavingBefore = liveBefore.activeNoteId
       ? liveBefore.docs.find((doc) => doc.id === liveBefore.activeNoteId)
       : undefined;
-    const pruneCandidateId = !options?.keepLeaving && leavingBefore && leavingBefore.id !== trashedNoteId && !leavingBefore.customName
+    const pruneCandidateId = leavingBefore && leavingBefore.id !== trashedNoteId && !leavingBefore.customName
+      && !options?.keepIfLeaving?.includes(leavingBefore.id)
       ? leavingBefore.id
       : null;
 
