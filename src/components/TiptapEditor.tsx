@@ -14,6 +14,7 @@ import { Plugin, PluginKey, NodeSelection, TextSelection, EditorState, Selection
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Slice } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
 import { Markdown } from "@tiptap/markdown";
@@ -891,10 +892,34 @@ const TiptapEditorBase = forwardRef<TiptapEditorHandle, TiptapEditorProps>(
       editor.storage.readonlyGuard.readonly = false;
       try {
         const parsed = editor.markdown.parse(markdown);
-        const doc = editor.schema.nodeFromJSON(parsed);
+        let doc = editor.schema.nodeFromJSON(parsed);
+        // The editor keeps an empty paragraph after a note ending in another
+        // block, which the parsed text lacks; counted as a change, it spread
+        // the replaced range to the end of the note.
+        const kept = editor.state.doc.lastChild;
+        if (kept?.type.name === "paragraph" && kept.content.size === 0 && doc.lastChild?.type.name !== "paragraph") {
+          doc = doc.copy(doc.content.addToEnd(kept));
+        }
 
+        // Only the range that differs is replaced: replacing the whole document
+        // moved the caret of someone typing in the note to its end.
+        const current = editor.state.doc.content;
+        const start = current.findDiffStart(doc.content);
+        if (start === null) return true;
+        let { a: endA, b: endB } = current.findDiffEnd(doc.content)!;
+        const overlap = start - Math.min(endA, endB);
+        if (overlap > 0) {
+          endA += overlap;
+          endB += overlap;
+        }
         const replaceTr = closeHistory(editor.state.tr);
-        replaceTr.replaceWith(0, editor.state.doc.content.size, doc.content);
+        // An exact step, not Transform.replace: that refits the slice, and
+        // would not cross a cell or raw block boundary, adding table columns
+        // instead. Where the exact step does not apply, the whole document goes.
+        const exact = replaceTr.maybeStep(new ReplaceStep(start, endA, doc.slice(start, endB)));
+        if (exact.failed || !replaceTr.doc.eq(doc)) {
+          replaceTr.replaceWith(0, replaceTr.doc.content.size, doc.content);
+        }
         replaceTr.setMeta("preventUpdate", true);
         replaceTr.setMeta("addToHistory", addToHistory);
         editor.view.dispatch(replaceTr);

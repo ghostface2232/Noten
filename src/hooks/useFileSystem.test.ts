@@ -1927,6 +1927,46 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
   });
 
+  // The first line was edited, so links to the title it had when opened wait
+  // for the note to be left; a manual name ends auto-titling before that.
+  it("follows the title a note had when opened before renaming it", async () => {
+    let disk = "see [[Old]]";
+    readMock.mockImplementation(async () => disk);
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const target = makeDoc("target", { fileName: "Mid", content: "Mid" });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, target, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.renameNote(1, "Final", "Old"); });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[Final]]");
+  });
+
+  // A relink ahead of the rename bailed on an intermediate title another note
+  // held, and the rename then found that title ambiguous and rewrote nothing.
+  it("renames from the opened title though another note holds the edited one", async () => {
+    let disk = "see [[Old]]";
+    readMock.mockImplementation(async () => disk);
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const elsewhere = makeDoc("elsewhere", { fileName: "Mid", content: "other" });
+    const target = makeDoc("target", { fileName: "Mid", content: "Mid" });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, target, linker], activeIndex: 0 });
+
+    let outcome!: Awaited<ReturnType<typeof result.current.renameNote>>;
+    await act(async () => { outcome = await result.current.renameNote(1, "Final", "Old"); });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[Final]]");
+    expect(outcome.linkRewriteSkipped).toBe(false);
+  });
+
   // A rename queued behind another started before docsRef caught up with it.
   it("renames a note twice in a row from the title the first rename set", async () => {
     let disk = "see [[Old]]";
@@ -2011,6 +2051,64 @@ describe("useFileSystem — relinkRetitledNote", () => {
     await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
 
     expect(writeMock).toHaveBeenLastCalledWith("/notes/open.md", "Hello [[New]] world");
+  });
+
+  // The rewrite's commit waits for the rest of it; a note opened, typed in
+  // and saved meanwhile is newer than the rewrite on disk.
+  it("keeps a save that landed after the rewrite", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    writeMock.mockImplementation(async (path: string) => {
+      if (path !== "/notes/linker.md") return;
+      libraryStore.commit({
+        docs: libraryStore.getSnapshot().docs.map((doc) => (
+          doc.id === "linker" ? { ...doc, content: "typed see [[Old]]", updatedAt: Date.now() + 60_000 } : doc
+        )),
+      }, "local");
+    });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+    writeMock.mockReset();
+
+    expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.content).toBe("typed see [[Old]]");
+  });
+
+  // Peers derive the auto-title of a body they adopt, so the writer must too.
+  it("follows a rewritten first line with the note's auto-title", async () => {
+    readMock.mockImplementation(async () => "[[Old]] memo");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { fileName: "[[Old]] memo", content: "[[Old]] memo" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.fileName).toBe("[[New]] memo");
+  });
+
+  // Deleting the linking note while the rewrite read it moved its file to the
+  // trash; writing the old path recreated it, and reconcile restored it.
+  it("does not write a note deleted during the rewrite", async () => {
+    let reads = 0;
+    readMock.mockImplementation(async (path: string) => {
+      // The second read is the one right before the write.
+      if (path === "/notes/linker.md" && ++reads === 2) {
+        libraryStore.commit({ docs: libraryStore.getSnapshot().docs.filter((doc) => doc.id !== "linker") }, "local");
+      }
+      return "see [[Old]]";
+    });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
+    expect(windowSyncModule.emitDocUpdated).not.toHaveBeenCalled();
   });
 
   // Two rewrites at once each read the note before the other wrote it, and
@@ -3050,6 +3148,22 @@ describe("useFileSystem — trash purge keeps entries whose body survives", () =
     expect(libraryStore.getSnapshot().trashedNotes.map((n) => n.id)).toEqual(["t1"]);
     expect(removeMetaMock).not.toHaveBeenCalled();
     expect(emitTrashUpdatedMock).not.toHaveBeenCalled();
+  });
+
+  // Another window restored the note and trashed it again during the purge;
+  // that newer entry is not the one being deleted.
+  it("permanentlyDeleteNote keeps a newer trash entry of the same note", async () => {
+    const { result } = renderFs({
+      docs: [makeDoc("a")],
+      trashedNotes: [trashedEntry("t1")],
+    });
+    removeMock.mockImplementation(async () => {
+      libraryStore.commit({ trashedNotes: [{ ...trashedEntry("t1"), trashedAt: 9000 }] }, "remote");
+    });
+
+    await act(async () => { await result.current.permanentlyDeleteNote("t1"); });
+
+    expect(libraryStore.getSnapshot().trashedNotes.map((n) => n.trashedAt)).toEqual([9000]);
   });
 
   it("permanentlyDeleteNote drops an entry whose body is already gone", async () => {

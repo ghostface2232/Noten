@@ -4,9 +4,11 @@ export interface DeletedGroup {
 }
 
 /**
- * Trashes a group's notes, then removes the group only if every one of them
- * left. A note whose delete failed keeps its group instead of landing
- * ungrouped in the root list.
+ * Trashes a group's notes, then removes the group only if no live note is
+ * left in it. A note whose delete failed keeps its group instead of landing
+ * ungrouped in the root list. Asked of the library as it is after the delete,
+ * not of the ids chosen at the click: another window may have deleted one of
+ * them, or moved a note into the group, in the meantime.
  */
 export async function deleteGroupAndNotes(
   groupId: string,
@@ -14,11 +16,11 @@ export async function deleteGroupAndNotes(
   deps: {
     deleteNotes: (noteIds: string[]) => Promise<string[]>;
     deleteGroup: (groupId: string) => void;
+    liveNoteIdsIn: (groupId: string) => string[];
   },
 ): Promise<{ deletedIds: string[]; groupDeleted: boolean }> {
   const deletedIds = await deps.deleteNotes(noteIds);
-  const deleted = new Set(deletedIds);
-  const groupDeleted = noteIds.every((id) => deleted.has(id));
+  const groupDeleted = deps.liveNoteIdsIn(groupId).length === 0;
   if (groupDeleted) deps.deleteGroup(groupId);
   return { deletedIds, groupDeleted };
 }

@@ -138,7 +138,7 @@ vi.mock("../utils/reconcileFolder", async (importOriginal) => {
 });
 
 // Loader is imported AFTER all mocks. Tests then drive it with renderHook.
-import { useNotesLoader, resetNotesDir, restoreNotesDir, setNotesDir, getDefaultNotesDir, saveManifest, saveNoteMetadata, flushPersistence, runPersistenceTransaction, markGroupAsDeleted, markGroupMembershipChanged, markNotesPinnedChanged, purgeExpiredTrash, mergeHydratedLibrary, type HydrationEpochState } from "./useNotesLoader";
+import { useNotesLoader, resetNotesDir, restoreNotesDir, setNotesDir, getDefaultNotesDir, saveManifest, saveNoteMetadata, flushPersistence, runPersistenceTransaction, markGroupAsDeleted, markGroupMembershipChanged, markNotesPinnedChanged, purgeExpiredTrash, mergeHydratedLibrary, noteMetaTouchedByPeer, type HydrationEpochState } from "./useNotesLoader";
 import * as reconcileFolderModule from "../utils/reconcileFolder";
 import * as decomposedStateModule from "../utils/decomposedState";
 import * as crashLogModule from "../utils/crashLog";
@@ -736,6 +736,39 @@ describe("useNotesLoader — canonical library store adapter", () => {
     act(() => result.current.commitLibraryFromRemote((current) => ({
       docs: current.docs.map((doc) => (doc.id === "a" ? { ...doc, pinned: true, color: "red" as const } : doc)),
     })));
+
+    await act(async () => {
+      releaseReconcile();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false), { timeout: 2000 });
+
+    expect(libraryStore.getSnapshot().docs[0]).toMatchObject({ content: "body-a", pinned: true, color: "red" });
+  });
+
+  // The cache already held the pin a peer then set, so the peer's commit
+  // changed nothing a comparison could see, and disk's older value won.
+  it("keeps a peer's pin and colour that match the cache but not disk", async () => {
+    let releaseReconcile!: () => void;
+    refs.reconcileGate = new Promise<void>((resolve) => { releaseReconcile = resolve; });
+    const a = makeDoc("a");
+    refs.fs!.seedTextFile(a.filePath, "body-a");
+    refs.decomposedDocs = [a];
+    refs.localCache = {
+      version: 2,
+      notesDirectory: "/test-appdata/notes",
+      notes: [{ id: a.id, filePath: a.filePath, fileName: a.fileName, createdAt: a.createdAt, updatedAt: a.updatedAt, pinned: true, color: "red" }],
+    };
+    const { result } = renderHook(() => useNotesLoader("en", "updated-desc"));
+    await waitFor(() => expect(reconcileFolderModule.reconcileFolder).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      noteMetaTouchedByPeer("a", "pinned");
+      noteMetaTouchedByPeer("a", "color");
+      result.current.commitLibraryFromRemote((current) => ({
+        docs: current.docs.map((doc) => (doc.id === "a" ? { ...doc, pinned: true } : doc)),
+      }));
+    });
 
     await act(async () => {
       releaseReconcile();

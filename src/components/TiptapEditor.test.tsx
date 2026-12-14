@@ -196,6 +196,63 @@ describe("TiptapEditor: Markdown it has no model for", () => {
 // Notes that do not end in a paragraph, where TrailingNode has something to add.
 const TAILS = ["# heading", "para\n\n- item", "para\n\n```\ncode\n```", "para\n\n> quote", "| a |\n|---|\n| 1 |", "para\n\n- [ ] task"];
 
+describe("TiptapEditor: the open note changed underneath", () => {
+  // A link rewrite or a peer's body replaced the whole document, which moved
+  // the caret of someone typing in that note to its end.
+  it("keeps the caret where it was when only a later line changes", async () => {
+    const { editor, handle, open } = mountEditor();
+    await open("n", "first line\n\nsee [[Old]]");
+    await act(async () => {
+      const e = editor();
+      e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, 4)));
+    });
+
+    await act(async () => {
+      handle().openDocument({ noteId: "n", filePath: "/notes/n.md", markdown: "first line\n\nsee [[New]]", reason: "file-watch" });
+    });
+
+    expect(editor().getMarkdown()).toContain("[[New]]");
+    expect(editor().state.selection.from).toBe(4);
+  });
+
+  // A partial replace through Transform.replace refits the slice and would
+  // not cross a cell boundary, adding columns instead.
+  it("changes two cells of a table without reshaping it", async () => {
+    const { editor, handle, open } = mountEditor();
+    await open("n", "intro\n\n| a | b |\n| --- | --- |\n| c [[Old]] | [[Old]] d |\n\nend");
+
+    await act(async () => {
+      handle().openDocument({ noteId: "n", filePath: "/notes/n.md", markdown: "intro\n\n| a | b |\n| --- | --- |\n| c [[New]] | [[New]] d |\n\nend", reason: "file-watch" });
+    });
+
+    const rows: number[] = [];
+    editor().state.doc.descendants((node) => {
+      if (node.type.name === "tableRow") rows.push(node.childCount);
+    });
+    expect(rows).toEqual([2, 2]);
+    expect(editor().getMarkdown()).toContain("| c [[New]] | [[New]] d |");
+  });
+
+  // The editor keeps an empty paragraph after a note ending in another block;
+  // the parsed text has none, so every line after the change differed.
+  it("keeps the caret in a note that ends in a list", async () => {
+    const { editor, handle, open } = mountEditor();
+    await open("n", "see [[Old]]\n\n- item one\n- item two");
+    const caret = editor().state.doc.content.size - 8;
+    await act(async () => {
+      const e = editor();
+      e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, caret)));
+    });
+
+    await act(async () => {
+      handle().openDocument({ noteId: "n", filePath: "/notes/n.md", markdown: "see [[New]]\n\n- item one\n- item two", reason: "file-watch" });
+    });
+
+    expect(editor().getMarkdown()).toContain("[[New]]");
+    expect(editor().state.selection.from).toBe(caret);
+  });
+});
+
 describe("TiptapEditor: opening a note is not an edit", () => {
   it.each(TAILS)("does not report %j edited when it opens", async (markdown) => {
     const { editor, onDirtyChange, open } = mountEditor();

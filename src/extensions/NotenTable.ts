@@ -91,12 +91,33 @@ export const NotenTable = Table.extend({
   renderMarkdown: (node, h) => renderTableToMarkdown(node, withEscapedCellPipes(h)),
 
   addProseMirrorPlugins() {
+    // transformPasted also runs for drops, where the drop point decides whether
+    // the content lands in a cell, not the selection. handleDOMEvents runs
+    // ahead of ProseMirror's own drop handler in the same listener, so the
+    // point read there holds for exactly that drop.
+    let dropInCell: boolean | null = null;
     return [
       ...(this.parent?.() ?? []),
       new Plugin({
         key: new PluginKey("notenTableCellPaste"),
         props: {
-          transformPasted: (slice, view) => (inTableCell(view.state.selection) ? flattenForCell(slice, true) : slice),
+          handleDOMEvents: {
+            drop: (view, event) => {
+              const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+              if (at) {
+                dropInCell = posInTableCell(view.state.doc.resolve(at.pos));
+                queueMicrotask(() => {
+                  dropInCell = null;
+                });
+              }
+              return false;
+            },
+          },
+          // A drop never reaches prosemirror-tables' paste handler, so it keeps no cells.
+          transformPasted: (slice, view) => {
+            if (dropInCell !== null) return dropInCell ? flattenForCell(slice) : slice;
+            return inTableCell(view.state.selection) ? flattenForCell(slice, true) : slice;
+          },
         },
       }),
     ];
@@ -105,11 +126,12 @@ export const NotenTable = Table.extend({
 
 /**
  * Turns pasted or dropped content into what a cell holds: each textblock
- * becomes a paragraph and images stay, everything else is unwrapped. Without
+ * becomes a paragraph and images stay, everything else is unwrapped. A slice
+ * of inline content already fits the cell's paragraph and passes as is. Without
  * this, a list or quote pasted into a cell did not fit, and ProseMirror made
  * room by closing the table around it, splitting the table in two.
  *
- * With `keepCells`, a slice made only of table nodes (copied cells or rows)
+ * With `keepCells`, a slice of copied cells or rows, or of exactly one table,
  * keeps its structure, with each cell flattened, so prosemirror-tables still
  * pastes it over the cells. Only a paste that reaches that plugin may keep
  * cells; anything else inserting the table would split the one around it.
@@ -118,8 +140,10 @@ export function flattenForCell(slice: Slice, keepCells = false): Slice {
   let fits = true;
   let onlyTable = slice.content.childCount > 0;
   slice.content.forEach((node) => {
-    if (!node.type.spec.tableRole) onlyTable = false;
-    if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
+    // prosemirror-tables reads cells from rows, cells or one whole table only.
+    const role = node.type.spec.tableRole;
+    if (!role || (role === "table" && slice.content.childCount > 1)) onlyTable = false;
+    if (!node.isInline && node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
   });
   if (keepCells && onlyTable) return new Slice(flattenCells(slice.content), slice.openStart, slice.openEnd);
   if (fits) return slice;

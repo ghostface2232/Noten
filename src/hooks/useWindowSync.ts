@@ -4,7 +4,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { sortNotes, type NoteDoc, type NoteGroup, type TrashedNote } from "./useNotesLoader";
 import type { TiptapEditorHandle } from "../components/TiptapEditor";
-import { syncGroupsSnapshotFromDisk, getNotesDir } from "./useNotesLoader";
+import { syncGroupsSnapshotFromDisk, getNotesDir, noteMetaTouchedByPeer } from "./useNotesLoader";
 import { deriveTitle } from "../utils/noteText";
 import type { LibrarySnapshot, LibraryUpdater } from "../utils/libraryStore";
 import type { Locale, NotesSortOrder } from "./useSettings";
@@ -444,6 +444,9 @@ export function useWindowSync(
         commitRemote((current) => {
           const idx = current.docs.findIndex((d) => d.id === docId);
           if (idx < 0) return null;
+          // Only once matched to a note held here: an event this window could
+          // not apply would let a stale cache value win the load instead.
+          noteMetaTouchedByPeer(docId, "pinned");
           const docs = [...current.docs];
           docs[idx] = { ...docs[idx], pinned };
           return { docs: sortNotes(docs, notesSortOrder, locale) };
@@ -456,7 +459,9 @@ export function useWindowSync(
 
         commitRemote((current) => {
           const idx = current.docs.findIndex((d) => d.id === docId);
-          if (idx < 0 || current.docs[idx].color === (color ?? undefined)) return null;
+          if (idx < 0) return null;
+          noteMetaTouchedByPeer(docId, "color");
+          if (current.docs[idx].color === (color ?? undefined)) return null;
           const docs = [...current.docs];
           docs[idx] = { ...docs[idx], color: color ?? undefined };
           return { docs };

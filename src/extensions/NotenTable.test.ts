@@ -8,6 +8,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { Markdown } from "@tiptap/markdown";
 import { NotenTable, NotenTableCell, NotenTableHeader, flattenForCell } from "./NotenTable";
 import { NotenImage } from "./NotenImage";
+import { insertMermaidCodeBlock } from "./mermaidCommands";
 import { t } from "../i18n";
 
 vi.mock("./ImageDrop", () => ({ pickAndInsertImage: vi.fn() }));
@@ -72,11 +73,34 @@ describe("table cells", () => {
     expect(tableCount(editor)).toBe(1);
   });
 
+  // setCodeBlock fails in a cell, but the chain still inserted the template.
+  it("ignore the Mermaid insert in an empty cell", () => {
+    const editor = editorWithCaretInCell();
+    const { from } = editor.state.selection;
+    editor.view.dispatch(editor.state.tr.delete(from - 1, from + 1));
+    const before = editor.getMarkdown();
+    insertMermaidCodeBlock(editor);
+    expect(editor.getMarkdown()).toBe(before);
+  });
+
   it.each([
     ["a list", "<ul><li>a</li><li>b</li></ul>", "a<br>b"],
     ["a code block", "<pre><code>let a\nlet b</code></pre>", "let a<br>let b"],
     ["a heading and text", "<h2>Title</h2><p>text</p>", "Title<br>text"],
   ])("flatten %s pasted into a cell into its lines", (_name, html, cellText) => {
+    const editor = editorWithCaretInCell();
+    editor.view.pasteHTML(html);
+    expect(tableCount(editor)).toBe(1);
+    expect(editor.getMarkdown()).toContain(cellText);
+  });
+
+  // An inline-only slice has no textblock to collect, so flattening it
+  // pasted nothing.
+  it.each([
+    ["plain text", "<span>abc</span>", "xabcx"],
+    ["bold text", "<b>abc</b>", "x**abc**x"],
+    ["a link", '<a href="u">abc</a>', "x[abc](u)x"],
+  ])("paste inline %s into a cell as is", (_name, html, cellText) => {
     const editor = editorWithCaretInCell();
     editor.view.pasteHTML(html);
     expect(tableCount(editor)).toBe(1);
@@ -112,6 +136,72 @@ describe("table cells", () => {
     const editor = editorWithCaretInCell();
     editor.view.pasteHTML("<table><tr><td colspan=2><ul><li>q</li></ul></td></tr><tr><td><hr></td><td>z</td></tr></table>");
     expect(tableCount(editor)).toBe(1);
+  });
+
+  // prosemirror-tables reads only one table's cells, so two tables kept as
+  // tables fell through to a plain insert that split the table around them.
+  it("flatten two pasted tables into the cell", () => {
+    const editor = editorWithCaretInCell();
+    editor.view.pasteHTML("<table><tr><td>a</td></tr></table><table><tr><td>b</td></tr></table>");
+    expect(tableCount(editor)).toBe(1);
+    expect(editor.getMarkdown()).toContain("xa<br>bx");
+  });
+
+  // transformPasted also runs for drops, where the drop point, not the caret,
+  // decides whether the content lands in a cell.
+  describe("dropped content", () => {
+    function dropList(caretIn: string, dropOn: string): Editor {
+      const editor = new Editor({
+        extensions: [NotenStarterKit, Markdown, NotenImage, NotenTable, TableRow, NotenTableCell, NotenTableHeader],
+        content: "para\n\n| h1 | h2 |\n| --- | --- |\n| xx | yy |\n",
+        contentType: "markdown",
+      } as ConstructorParameters<typeof Editor>[0]);
+      const textPos = (text: string) => {
+        let found = -1;
+        editor.state.doc.descendants((node, p) => {
+          if (node.isText && node.text === text) found = p + 1;
+        });
+        return found;
+      };
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, textPos(caretIn))));
+      const at = textPos(dropOn);
+      editor.view.posAtCoords = () => ({ pos: at, inside: -1 });
+      const html = "<ul><li>a</li><li>b</li></ul>";
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { files: [], types: ["text/html"], getData: (type: string) => (type === "text/html" ? html : "") },
+      });
+      editor.view.dom.dispatchEvent(event);
+      return editor;
+    }
+
+    it("keep a list dropped outside the table while the caret is in a cell", () => {
+      const editor = dropList("xx", "para");
+      expect(tableCount(editor)).toBe(1);
+      let lists = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "bulletList") lists++;
+      });
+      expect(lists).toBe(1);
+    });
+
+    it("flatten a list dropped onto a cell while the caret is outside the table", () => {
+      const editor = dropList("para", "xx");
+      expect(tableCount(editor)).toBe(1);
+      expect(editor.getMarkdown()).toContain("xa<br>bx");
+    });
+
+    it("leave a later paste to the caret", async () => {
+      const editor = dropList("para", "para");
+      await Promise.resolve();
+      let pos = -1;
+      editor.state.doc.descendants((node, p) => {
+        if (node.isText && node.text === "yy") pos = p + 1;
+      });
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)));
+      editor.view.pasteHTML("<ul><li>c</li><li>d</li></ul>");
+      expect(editor.getMarkdown()).toContain("yc<br>dy");
+    });
   });
 
   // Flattening a copied cell range into paragraphs made prosemirror-tables
