@@ -20,7 +20,9 @@ const useStyles = makeStyles({
     display: "flex",
     alignItems: "center",
     height: "40px",
-    paddingLeft: "8px",
+    // 12px + the 4px icon inset within the 28px menu button lands the
+    // hamburger icon at x=16px, level with the sidebar's toggle and row icons.
+    paddingLeft: "12px",
     paddingRight: "0",
     backgroundColor: "transparent",
     userSelect: "none",
