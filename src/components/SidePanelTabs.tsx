@@ -43,6 +43,10 @@ const useStyles = makeStyles({
   count: {
     marginLeft: "5px",
     fontSize: "11px",
+    // An inherited 20px line height on the smaller font sits off the
+    // label's baseline grid and makes this tab taller than the other one,
+    // so its label renders a fraction higher.
+    lineHeight: 1,
     fontWeight: 500,
     color: tokens.colorNeutralForeground3,
     fontVariantNumeric: "tabular-nums",
