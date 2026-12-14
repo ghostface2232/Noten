@@ -847,10 +847,8 @@ export const Sidebar = memo(function Sidebar({
       const ctrl = e.ctrlKey || e.metaKey;
       // Match letters case-insensitively like useKeyboardShortcuts does: with
       // CapsLock on, Ctrl+R reports key "R", and a case-sensitive compare here
-      // would leave the chord unhandled — the hook deliberately lets Ctrl+R
-      // through when the sidebar is active, so nothing would preventDefault
-      // and the WebView reload accelerator (which ignores CapsLock) would
-      // fire. Shift is excluded explicitly on every branch instead.
+      // would leave the rename chord unhandled. Shift is excluded explicitly
+      // on every branch instead.
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (ctrl && !e.shiftKey && !e.altKey && key === "d") {
         e.preventDefault();
