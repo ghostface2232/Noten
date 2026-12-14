@@ -234,7 +234,7 @@ export interface FileSystemActions {
   duplicateNote: (index: number) => Promise<void>;
   exportNote: (index: number) => Promise<void>;
   /** Resolves with whether wiki-link rewriting was skipped, so the caller can say so. */
-  renameNote: (index: number, newName: string) => Promise<RenameNoteResult>;
+  renameNote: (index: number, newName: string, titleAtOpen?: string) => Promise<RenameNoteResult>;
   relinkRetitledNote: (docId: string, titleAtOpen: string) => Promise<void>;
   toggleNotePinned: (index: number) => void;
   setNotesPinned: (noteIds: string[], pinned: boolean) => void;
@@ -1532,11 +1532,15 @@ export function useFileSystem(
     return queued;
   }, []);
 
-  const renameNote = useCallback((index: number, newName: string): Promise<RenameNoteResult> => {
+  // `titleAtOpen`: the auto-title the note had when opened, if its first line
+  // was edited since. Those links follow only once the note is left, and the
+  // manual name ends auto-titling, so they are followed first or never.
+  const renameNote = useCallback((index: number, newName: string, titleAtOpen?: string): Promise<RenameNoteResult> => {
     // The index is this render's; queued behind another rewrite, the list may
     // have moved, so the note is carried by id.
     const targetId = docsRef.current[index]?.id;
     if (!targetId) return Promise.resolve({ renamed: false, linkRewriteSkipped: false });
+    if (titleAtOpen !== undefined) void onLinkRewriteChain(() => relinkRetitledNoteNowRef.current(targetId, titleAtOpen));
     // Through a ref, so a queued run uses the render current when it starts.
     return onLinkRewriteChain(() => renameNoteNowRef.current(targetId, newName));
   }, [onLinkRewriteChain]);

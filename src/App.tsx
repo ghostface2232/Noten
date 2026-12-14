@@ -1439,7 +1439,9 @@ function App() {
   // alone, because they cannot be attributed to one target. Say so — silently
   // stale links would look like a broken rename.
   const handleRenameNote = useCallback((index: number, newName: string) => {
-    void fs.renameNote(index, newName).then((result) => {
+    const opened = openedTitleRef.current;
+    const titleAtOpen = opened?.edited && opened.id === docsRef.current[index]?.id ? opened.title : undefined;
+    void fs.renameNote(index, newName, titleAtOpen).then((result) => {
       if (result.linkRewriteSkipped) {
         showEditorNotice(t("wiki.renameAmbiguous", locale));
       }

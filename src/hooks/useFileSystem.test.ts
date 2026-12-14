@@ -1927,6 +1927,25 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
   });
 
+  // The first line was edited, so links to the title it had when opened wait
+  // for the note to be left; a manual name ends auto-titling before that.
+  it("follows the title a note had when opened before renaming it", async () => {
+    let disk = "see [[Old]]";
+    readMock.mockImplementation(async () => disk);
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const target = makeDoc("target", { fileName: "Mid", content: "Mid" });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, target, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.renameNote(1, "Final", "Old"); });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[Final]]");
+  });
+
   // A rename queued behind another started before docsRef caught up with it.
   it("renames a note twice in a row from the title the first rename set", async () => {
     let disk = "see [[Old]]";
