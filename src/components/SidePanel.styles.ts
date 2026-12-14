@@ -18,6 +18,7 @@ export const useSidePanelStyles = makeStyles({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: "4px",
     flexShrink: 0,
     padding: "12px 8px 10px 16px",
   },
@@ -33,6 +34,7 @@ export const useSidePanelStyles = makeStyles({
     padding: "0",
     borderRadius: "6px",
     border: "none",
+    flexShrink: 0,
     ...pressableButton,
   },
   list: {
