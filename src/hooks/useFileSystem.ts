@@ -36,7 +36,7 @@ import { logNotenError } from "../utils/crashLog";
 import { NotenError } from "../utils/notenError";
 import { t } from "../i18n";
 import { libraryStore, type LibrarySnapshot, type LibraryUpdater } from "../utils/libraryStore";
-import { blockNoteLifecycle } from "./noteLifecycleGate";
+import { blockNoteLifecycle, isNoteLifecycleBlocked } from "./noteLifecycleGate";
 import { purgeTrashedNoteFiles, removeRestoredTrashCopy } from "../utils/trashPurge";
 import { flushLeftDocClean, type FlushResult } from "./useAutoSave";
 
@@ -1417,6 +1417,12 @@ export function useFileSystem(
       return libraryStore.getSnapshot().activeNoteId === id && (!shown || shown === id);
     };
 
+    // A note deleted during the awaits is gone from the store, its file moved
+    // to the trash. Writing its old path then recreated the file, newer than
+    // the trash entry, which reconcile restores as an edit made after trashing.
+    const mayRewrite = (id: string) => !isNoteLifecycleBlocked(id)
+      && libraryStore.getSnapshot().docs.some((entry) => entry.id === id);
+
     const rewriteInBackground = async (rw: ProposedRewrite) => {
       const stored = libraryStore.getSnapshot().docs.find((entry) => entry.id === rw.docId);
       if (!stored) return;
@@ -1438,7 +1444,7 @@ export function useFileSystem(
         return;
       }
       rw.updated = rewriteLinks(disk);
-      if (rw.updated === disk) return;
+      if (rw.updated === disk || !mayRewrite(rw.docId)) return;
       if (await rewriteNoteFile(rw.filePath, rw.updated, "renameNote.rewrite", rw.docId)) {
         committed.set(rw.docId, Date.now());
       }
@@ -1462,7 +1468,7 @@ export function useFileSystem(
       }
       const filePath = libraryStore.getSnapshot().docs.find((entry) => entry.id === onScreen.docId)?.filePath;
       // No file path on the active doc — memory only.
-      const landed = filePath
+      const landed = !mayRewrite(onScreen.docId) ? false : filePath
         ? await rewriteNoteFile(filePath, onScreen.updated, "renameNote.rewrite.active", onScreen.docId)
         : true;
       if (landed) {

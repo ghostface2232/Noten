@@ -2049,6 +2049,28 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.fileName).toBe("[[New]] memo");
   });
 
+  // Deleting the linking note while the rewrite read it moved its file to the
+  // trash; writing the old path recreated it, and reconcile restored it.
+  it("does not write a note deleted during the rewrite", async () => {
+    let reads = 0;
+    readMock.mockImplementation(async (path: string) => {
+      // The second read is the one right before the write.
+      if (path === "/notes/linker.md" && ++reads === 2) {
+        libraryStore.commit({ docs: libraryStore.getSnapshot().docs.filter((doc) => doc.id !== "linker") }, "local");
+      }
+      return "see [[Old]]";
+    });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
+    expect(windowSyncModule.emitDocUpdated).not.toHaveBeenCalled();
+  });
+
   // Two rewrites at once each read the note before the other wrote it, and
   // the second write dropped the first one's link.
   it("runs link rewrites one after another", async () => {
