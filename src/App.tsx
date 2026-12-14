@@ -1566,14 +1566,21 @@ function App() {
   }, [pendingOpen, activeNoteId, docs, handleNavigateToDoc]);
   // Links to an auto-titled note follow its title once the note is left, not
   // each title its first line passes through while typed (relinkRetitledNote).
-  const openedTitleRef = useRef<{ id: string; title: string } | null>(null);
+  // Only a note typed in here: a window that only showed a peer's edits would
+  // relink late, and a title read during the load can be the cache's.
+  const openedTitleRef = useRef<{ id: string; title: string; edited: boolean } | null>(null);
   const relinkRetitledNote = fs.relinkRetitledNote;
   useEffect(() => {
+    if (state.isDirty && openedTitleRef.current?.id === activeNoteId) openedTitleRef.current.edited = true;
+  }, [state.isDirty, activeNoteId]);
+  useEffect(() => {
     const opened = openedTitleRef.current;
-    if (opened?.id === activeNoteId) return;
-    if (opened) void relinkRetitledNote(opened.id, opened.title);
-    openedTitleRef.current = activeDoc ? { id: activeDoc.id, title: activeDoc.fileName } : null;
-  }, [activeNoteId, relinkRetitledNote]);
+    if (opened && opened.id === activeNoteId) return;
+    if (opened?.edited) void relinkRetitledNote(opened.id, opened.title);
+    openedTitleRef.current = activeDoc && !isLoading
+      ? { id: activeDoc.id, title: activeDoc.fileName, edited: false }
+      : null;
+  }, [activeNoteId, isLoading, relinkRetitledNote]);
   const handleCreateNoteFromPalette = useCallback((title: string) => {
     const from = docsRef.current[activeIndexRef.current]?.id ?? null;
     void fs.createNoteWithTitle(title).then((noteId) => {

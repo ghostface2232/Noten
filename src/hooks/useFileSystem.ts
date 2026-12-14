@@ -22,7 +22,7 @@ import {
 import type { MarkdownState } from "./useMarkdownState";
 import type { TiptapEditorHandle } from "../components/TiptapEditor";
 import type { Locale, NotesSortOrder } from "./useSettings";
-import { getDefaultDocumentTitle } from "../utils/documentTitle";
+import { getDefaultDocumentTitle, isDefaultDocumentTitle } from "../utils/documentTitle";
 import { normalizeNoteTitle } from "../utils/noteText";
 import { rewriteWikiLinks } from "../utils/noteRefs";
 import { duplicateNoteAssets } from "../utils/imageAssetUtils";
@@ -1352,8 +1352,12 @@ export function useFileSystem(
     // body (isDirty false), silently splitting memory from disk. For the
     // active doc, captureAndQueueSave also disarms the debounce timer so it
     // can't fire mid-rename with the pre-rewrite editor content.
+    // Only notes whose text holds such a link, or which hold unsaved text
+    // that may: flushing and reading every note with a link is one serial
+    // IPC and cloud read per note, now on note switches, not only renames.
     const candidates = liveDocs.filter(
-      (entry) => entry.id !== targetId && entry.content.includes("[["),
+      (entry) => entry.id !== targetId && entry.content.includes("[[")
+        && (entry.isDirty || entry.id === activeDocId || rewriteLinks(entry.content) !== entry.content),
     );
     // Compared after the awaits below, to tell whether the user typed meanwhile.
     const editorAtStart = candidates.some((entry) => entry.id === activeDocId)
@@ -1539,8 +1543,7 @@ export function useFileSystem(
       // not by preferring the in-memory peer copy over what was just written.
       return { ...entry, content: updated, updatedAt: now };
     }), activeId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
-    // Peers rewrite the notes they hold unsaved from linksRewrittenFrom.
-    emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true, oldTitleIsAmbiguous ? undefined : oldName);
+    emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true);
     return { renamed: true, linkRewriteSkipped: oldTitleIsAmbiguous };
   }, [getLiveDocsSnapshot, notesSortOrder, rewriteLinksToNote, setActiveIndex, setDocs]);
 
@@ -1556,7 +1559,9 @@ export function useFileSystem(
     if (!doc || doc.customName) return;
     const oldKey = normalizeNoteTitle(titleAtOpen);
     const newKey = normalizeNoteTitle(doc.fileName);
-    if (!oldKey || !newKey || oldKey === newKey) return;
+    // A placeholder title is not one anything links to on purpose; a dangling
+    // [[Untitled]] would otherwise be pointed at every new note.
+    if (!oldKey || !newKey || oldKey === newKey || isDefaultDocumentTitle(titleAtOpen)) return;
     if (liveDocs.some((entry) => entry.id !== docId && [oldKey, newKey].includes(normalizeNoteTitle(entry.fileName)))) return;
 
     const now = Date.now();
@@ -1566,7 +1571,6 @@ export function useFileSystem(
       const updated = rewritten.get(entry.id);
       return updated === undefined ? entry : { ...entry, content: updated, updatedAt: now };
     }), libraryStore.getSnapshot().activeNoteId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
-    emitDocRenamed(doc.id, doc.filePath, doc.filePath, doc.fileName, false, titleAtOpen);
   }, [flushDocSaveRef, getLiveDocsSnapshot, locale, notesSortOrder, rewriteLinksToNote, setActiveIndex, setDocs]);
 
   const toggleNotePinned = useCallback((index: number) => {
