@@ -95,7 +95,7 @@ const dict = {
   "slash.table": { en: "Table", ko: "표" },
   "slash.table.desc": { en: "Insert a 3 × 3 table", ko: "3 × 3 표 삽입" },
 
-  "outline.title": { en: "Table of Contents", ko: "목차" },
+  "outline.title": { en: "Contents", ko: "목차" },
   "outline.empty": { en: "No headings in this note", ko: "이 노트에 헤딩이 없습니다" },
   "outline.untitled": { en: "(Empty heading)", ko: "(빈 제목)" },
   "sidePanel.close": { en: "Close panel", ko: "패널 닫기" },

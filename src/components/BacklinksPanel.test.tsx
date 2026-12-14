@@ -58,7 +58,7 @@ describe("SidePanelTabs", () => {
       return <SidePanelTabs key={tab} tab={tab} locale="en" backlinkCount={null} onTabChange={setTab} />;
     }
     render(<Panel />);
-    const outline = screen.getByRole("tab", { name: "Table of Contents" });
+    const outline = screen.getByRole("tab", { name: "Contents" });
     outline.focus();
     fireEvent.keyDown(outline, { key: "ArrowRight" });
     await new Promise((resolve) => requestAnimationFrame(resolve));

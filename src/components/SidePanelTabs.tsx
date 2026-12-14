@@ -25,6 +25,11 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground3,
     cursor: "pointer",
     whiteSpace: "nowrap",
+    // The panel is a fixed 240px: a label or count too wide for the row
+    // truncates instead of running under the close button.
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     ...pressableButton,
     ":hover": {
       backgroundColor: tokens.colorSubtleBackgroundHover,
