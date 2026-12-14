@@ -105,7 +105,8 @@ export const NotenTable = Table.extend({
 
 /**
  * Turns pasted or dropped content into what a cell holds: each textblock
- * becomes a paragraph and images stay, everything else is unwrapped. Without
+ * becomes a paragraph and images stay, everything else is unwrapped. A slice
+ * of inline content already fits the cell's paragraph and passes as is. Without
  * this, a list or quote pasted into a cell did not fit, and ProseMirror made
  * room by closing the table around it, splitting the table in two.
  *
@@ -119,7 +120,7 @@ export function flattenForCell(slice: Slice, keepCells = false): Slice {
   let onlyTable = slice.content.childCount > 0;
   slice.content.forEach((node) => {
     if (!node.type.spec.tableRole) onlyTable = false;
-    if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
+    if (!node.isInline && node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
   });
   if (keepCells && onlyTable) return new Slice(flattenCells(slice.content), slice.openStart, slice.openEnd);
   if (fits) return slice;

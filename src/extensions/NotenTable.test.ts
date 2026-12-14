@@ -83,6 +83,19 @@ describe("table cells", () => {
     expect(editor.getMarkdown()).toContain(cellText);
   });
 
+  // An inline-only slice has no textblock to collect, so flattening it
+  // pasted nothing.
+  it.each([
+    ["plain text", "<span>abc</span>", "xabcx"],
+    ["bold text", "<b>abc</b>", "x**abc**x"],
+    ["a link", '<a href="u">abc</a>', "x[abc](u)x"],
+  ])("paste inline %s into a cell as is", (_name, html, cellText) => {
+    const editor = editorWithCaretInCell();
+    editor.view.pasteHTML(html);
+    expect(tableCount(editor)).toBe(1);
+    expect(editor.getMarkdown()).toContain(cellText);
+  });
+
   it("ignore the --- input rule instead of splitting the table", () => {
     const editor = editorWithCaretInCell();
     const { from } = editor.state.selection;
