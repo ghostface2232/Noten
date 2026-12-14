@@ -2018,10 +2018,15 @@ export function useFileSystem(
     if (!await purgeTrashedNoteFiles(tauriFileSystem, notesDir, trashed)) return;
 
     if (setTrashedNotes) {
-      setTrashedNotes((prev) => prev.filter((n) => n.id !== trashedNoteId));
+      // By incarnation, as emptyTrash does: another window may have restored
+      // the note and trashed it again during the purge.
+      setTrashedNotes((prev) => prev.filter((n) => n.id !== trashedNoteId || n.trashedAt > trashed.trashedAt));
       emitTrashUpdated({ removed: [{ id: trashedNoteId, trashedAt: trashed.trashedAt }] });
     }
-    tiptapRef.current?.invalidateDocumentSession?.(trashed.id, trashed.originalFilePath);
+    // A note restored meanwhile is live, and keeps its undo history.
+    if (!libraryStore.getSnapshot().docs.some((doc) => doc.id === trashed.id)) {
+      tiptapRef.current?.invalidateDocumentSession?.(trashed.id, trashed.originalFilePath);
+    }
 
     void saveManifest(docsRef.current, docsRef.current[activeIndexRef.current]?.id ?? null, groupsRef.current).catch(() => {});
   }, [setTrashedNotes, tiptapRef]);

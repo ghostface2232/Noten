@@ -3110,6 +3110,22 @@ describe("useFileSystem — trash purge keeps entries whose body survives", () =
     expect(emitTrashUpdatedMock).not.toHaveBeenCalled();
   });
 
+  // Another window restored the note and trashed it again during the purge;
+  // that newer entry is not the one being deleted.
+  it("permanentlyDeleteNote keeps a newer trash entry of the same note", async () => {
+    const { result } = renderFs({
+      docs: [makeDoc("a")],
+      trashedNotes: [trashedEntry("t1")],
+    });
+    removeMock.mockImplementation(async () => {
+      libraryStore.commit({ trashedNotes: [{ ...trashedEntry("t1"), trashedAt: 9000 }] }, "remote");
+    });
+
+    await act(async () => { await result.current.permanentlyDeleteNote("t1"); });
+
+    expect(libraryStore.getSnapshot().trashedNotes.map((n) => n.trashedAt)).toEqual([9000]);
+  });
+
   it("permanentlyDeleteNote drops an entry whose body is already gone", async () => {
     const { result } = renderFs({
       docs: [makeDoc("a")],
