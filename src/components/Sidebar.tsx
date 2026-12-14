@@ -311,6 +311,7 @@ interface SidebarProps {
   onToggleGroupCollapsed: (groupId: string) => void;
   onReorderGroups: (fromIndex: number, insertionIndex: number) => void;
   onDeleteNotes: (noteIds: string[]) => void;
+  onDeleteGroupAndNotes: (groupId: string, noteIds: string[]) => Promise<unknown>;
   selectMode: boolean;
   onSelectModeChange: (mode: boolean) => void;
   pendingRenameGroupId: string | null;
@@ -364,6 +365,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleGroupCollapsed,
   onReorderGroups,
   onDeleteNotes,
+  onDeleteGroupAndNotes,
   selectMode,
   onSelectModeChange,
   pendingRenameGroupId,
@@ -1632,6 +1634,7 @@ export const Sidebar = memo(function Sidebar({
         onRemoveNoteFromGroup={onRemoveNoteFromGroup}
         onMoveNotesToGroup={onMoveNotesToGroup}
         onDeleteNotes={onDeleteNotes}
+        onDeleteGroupAndNotes={onDeleteGroupAndNotes}
         onSelectModeChange={onSelectModeChange}
         getDocumentContent={getDocumentContent}
         getGroupForNote={getGroupForNote}

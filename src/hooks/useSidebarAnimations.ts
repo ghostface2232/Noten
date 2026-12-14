@@ -135,12 +135,14 @@ export function useSidebarAnimations({ docs, groups, getExitAnchor }: UseSidebar
     return () => clearTimeout(timer);
   }, [groups]);
 
-  const animateGroupRemoval = useCallback((groupId: string, noteIds: string[], callback: () => void) => {
+  // A callback that returns a promise keeps the rows collapsed until it
+  // settles, so a group removed only after its notes are trashed does not
+  // reappear in between.
+  const animateGroupRemoval = useCallback((groupId: string, noteIds: string[], callback: () => void | Promise<unknown>) => {
     const allIds = new Set<string>([groupId, ...noteIds]);
     setRemovingGroupIds(allIds);
     setTimeout(() => {
-      callback();
-      setRemovingGroupIds(new Set());
+      void Promise.resolve(callback()).finally(() => setRemovingGroupIds(new Set()));
     }, 200);
   }, []);
 

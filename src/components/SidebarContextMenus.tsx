@@ -74,10 +74,11 @@ interface SidebarContextMenusProps {
   onRemoveNoteFromGroup: (noteId: string) => void;
   onMoveNotesToGroup: (noteIds: string[], groupId: string) => void;
   onDeleteNotes: (noteIds: string[]) => void;
+  onDeleteGroupAndNotes: (groupId: string, noteIds: string[]) => Promise<unknown>;
   onSelectModeChange: (mode: boolean) => void;
   getDocumentContent: (index: number) => string;
   getGroupForNote: (noteId: string) => NoteGroup | null;
-  animateGroupRemoval: (groupId: string, noteIds: string[], callback: () => void) => void;
+  animateGroupRemoval: (groupId: string, noteIds: string[], callback: () => void | Promise<unknown>) => void;
   onStartRename: (index: number) => void;
   onStartGroupRename: (groupId: string, currentName: string) => void;
   onCreateGroupAndRename: () => void;
@@ -107,6 +108,7 @@ export function SidebarContextMenus({
   onRemoveNoteFromGroup,
   onMoveNotesToGroup,
   onDeleteNotes,
+  onDeleteGroupAndNotes,
   onSelectModeChange,
   getDocumentContent,
   getGroupForNote,
@@ -805,12 +807,11 @@ export function SidebarContextMenus({
                   onClick={() => {
                     const gid = confirmDeleteGroupId;
                     setConfirmDeleteGroupId(null);
-                    animateGroupRemoval(gid, noteIds, () => {
-                      if (group) {
-                        onDeleteNotes(noteIds.filter((nid) => docs.some((d) => d.id === nid)));
-                      }
-                      onDeleteGroup(gid);
-                    });
+                    animateGroupRemoval(gid, noteIds, () => (
+                      group
+                        ? onDeleteGroupAndNotes(gid, noteIds.filter((nid) => docs.some((d) => d.id === nid)))
+                        : onDeleteGroup(gid)
+                    ));
                   }}
                 >
                   {i("sidebar.confirmDelete")}

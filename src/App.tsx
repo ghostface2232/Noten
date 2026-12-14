@@ -119,6 +119,7 @@ import { t, type I18nKey } from "./i18n";
 import { registerFatalHandler, type NotenErrorCode } from "./utils/notenError";
 import { isNoteSaveFailing, isSaveFailing, subscribeSaveFailures } from "./utils/saveFailures";
 import { reportNoteNotRestored, reportNotesNotDeleted, reportNotesNotPurged } from "./utils/lifecycleReports";
+import { deleteGroupAndNotes, undoNoteDelete, type DeletedGroup } from "./utils/groupDeletion";
 import { recoverJournalledEdits } from "./hooks/editRecovery";
 import type { RecoveryRecord } from "./utils/recoveryJournal";
 import { tauriFileSystem } from "./utils/fs";
@@ -527,6 +528,8 @@ function App() {
   const lastWikiRefreshSignatureRef = useRef<string | null>(null);
 
   const noteGroups = useNoteGroups(groups, setGroups, docs, activeIndex);
+  const noteGroupsRef = useRef(noteGroups);
+  noteGroupsRef.current = noteGroups;
 
   const [selectMode, setSelectMode] = useState(false);
   const [pendingRenameGroupId, setPendingRenameGroupId] = useState<string | null>(null);
@@ -857,12 +860,12 @@ function App() {
   // Undo toast for note deletion: no confirm dialog (deleting stays one
   // keypress), but every delete offers a one-click restore from .trash for a
   // few seconds. Rendered by the Sidebar just above its settings button.
-  const [deleteUndoToast, setDeleteUndoToast] = useState<{ ids: string[]; key: number } | null>(null);
+  const [deleteUndoToast, setDeleteUndoToast] = useState<{ ids: string[]; key: number; group?: DeletedGroup } | null>(null);
   const deleteUndoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showDeleteUndoToast = useCallback((deletedIds: string[]) => {
+  const showDeleteUndoToast = useCallback((deletedIds: string[], group?: DeletedGroup) => {
     if (deletedIds.length === 0) return;
     if (deleteUndoTimerRef.current) clearTimeout(deleteUndoTimerRef.current);
-    setDeleteUndoToast({ ids: deletedIds, key: Date.now() });
+    setDeleteUndoToast({ ids: deletedIds, key: Date.now(), group });
     deleteUndoTimerRef.current = setTimeout(() => {
       deleteUndoTimerRef.current = null;
       setDeleteUndoToast(null);
@@ -906,11 +909,14 @@ function App() {
   }, [fs.emptyTrash]);
 
   const handleUndoDelete = useCallback(async (ids: string[]) => {
+    const group = deleteUndoToast?.ids === ids ? deleteUndoToast.group : undefined;
     dismissDeleteUndoToast();
-    // Sequential: each restore commits the doc list before the next runs, and
-    // the last restored note ends up active.
-    for (const id of ids) await handleRestoreNote(id);
-  }, [dismissDeleteUndoToast, handleRestoreNote]);
+    await undoNoteDelete(ids, group, {
+      restoreNote: handleRestoreNote,
+      isLive: (id) => libraryStore.getSnapshot().docs.some((doc) => doc.id === id),
+      createGroup: (name, noteIds) => { noteGroupsRef.current.createGroup(name, noteIds); },
+    });
+  }, [deleteUndoToast, dismissDeleteUndoToast, handleRestoreNote]);
 
   const handleDeleteNote = useCallback((index: number) => {
     const noteId = docs[index]?.id;
@@ -925,6 +931,18 @@ function App() {
       reportNotesNotDeleted(noteIds, deletedIds);
       showDeleteUndoToast(deletedIds);
     });
+  }, [fs.deleteNotes, showDeleteUndoToast]);
+
+  const handleDeleteGroupAndNotes = useCallback(async (groupId: string, noteIds: string[]) => {
+    const group = groupsRef.current.find((g) => g.id === groupId);
+    const { deletedIds, groupDeleted } = await deleteGroupAndNotes(groupId, noteIds, {
+      deleteNotes: fs.deleteNotes,
+      // Through the ref: the hook's deleteGroup closes over the groups of the
+      // render that started this delete.
+      deleteGroup: (id) => noteGroupsRef.current.deleteGroup(id),
+    });
+    reportNotesNotDeleted(noteIds, deletedIds);
+    showDeleteUndoToast(deletedIds, groupDeleted && group ? { name: group.name } : undefined);
   }, [fs.deleteNotes, showDeleteUndoToast]);
 
   const getSidebarDocumentContent = useCallback((index: number) => {
@@ -2015,6 +2033,7 @@ function App() {
               onToggleGroupCollapsed={noteGroups.toggleGroupCollapsed}
               onReorderGroups={noteGroups.reorderGroups}
               onDeleteNotes={handleDeleteNotes}
+              onDeleteGroupAndNotes={handleDeleteGroupAndNotes}
               selectMode={selectMode}
               onSelectModeChange={setSelectMode}
               pendingRenameGroupId={pendingRenameGroupId}
