@@ -614,6 +614,9 @@ function App() {
   awaitInFlightSavesRef.current = awaitInFlightSaves;
   flushDocSaveRef.current = flushDocSave;
   flushPendingSnapshotsRef.current = flushPendingSnapshots;
+  // The close and folder-move drains run from handlers bound once.
+  const awaitLinkRewritesRef = useRef(fs.awaitLinkRewrites);
+  awaitLinkRewritesRef.current = fs.awaitLinkRewrites;
   journalPendingEditsRef.current = journalPendingEdits;
   discardJournalledEditsRef.current = () => {
     for (const doc of libraryStore.getSnapshot().docs) forgetRecoveryRecord(doc.id);
@@ -1022,6 +1025,8 @@ function App() {
     }
 
     // Flush before moving paths; later saves are blocked by migrationInProgress.
+    // A link rewrite still running would write into the old folder.
+    await awaitLinkRewritesRef.current();
     await flushAutoSaveRef.current?.().catch(() => {});
     await awaitInFlightSavesRef.current?.().catch(() => {});
     await flushPendingSnapshotsRef.current?.().catch(() => {});
@@ -1160,7 +1165,8 @@ function App() {
       if (!ok) return;
     }
 
-    // Flush before moving paths.
+    // Flush before moving paths, link rewrites first.
+    await awaitLinkRewritesRef.current();
     await flushAutoSaveRef.current?.().catch(() => {});
     await awaitInFlightSavesRef.current?.().catch(() => {});
     await flushPendingSnapshotsRef.current?.().catch(() => {});
@@ -1729,7 +1735,9 @@ function App() {
       // else awaits them, so a close right after a metadata change could quit
       // before they land. flushManifest enqueues a current full-state write at
       // the tail of the serialized chain, so awaiting it also drains every
-      // earlier queued write.
+      // earlier queued write. A rename or relink still queued or writing goes
+      // first: closing mid-way dropped it, and its store commit feeds step (4).
+      await awaitLinkRewritesRef.current();
       await flushAutoSaveRef.current?.();
       await awaitInFlightSavesRef.current?.();
       await flushPendingSnapshotsRef.current?.();

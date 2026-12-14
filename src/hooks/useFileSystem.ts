@@ -236,6 +236,8 @@ export interface FileSystemActions {
   /** Resolves with whether wiki-link rewriting was skipped, so the caller can say so. */
   renameNote: (index: number, newName: string, titleAtOpen?: string) => Promise<RenameNoteResult>;
   relinkRetitledNote: (docId: string, titleAtOpen: string) => Promise<void>;
+  /** Settles once every queued rename and relink has finished writing. */
+  awaitLinkRewrites: () => Promise<void>;
   toggleNotePinned: (index: number) => void;
   setNotesPinned: (noteIds: string[], pinned: boolean) => void;
   setNoteColor: (index: number, color: NoteColorId | null) => void;
@@ -278,6 +280,17 @@ export function useFileSystem(
   const activeIndexRef = useRef(activeIndex);
   activeIndexRef.current = activeIndex;
   const newNoteInFlightRef = useRef(false);
+  // A link rewrite's write in progress, by note. It bypasses autosave's
+  // per-note tail, so a delete has to wait for it apart: landing after the
+  // file moved to the trash, it recreated the note at its old path.
+  const rewriteWritesRef = useRef(new Map<string, Promise<boolean>>());
+  const trackRewriteWrite = (docId: string, write: Promise<boolean>): Promise<boolean> => {
+    rewriteWritesRef.current.set(docId, write);
+    void write.finally(() => {
+      if (rewriteWritesRef.current.get(docId) === write) rewriteWritesRef.current.delete(docId);
+    });
+    return write;
+  };
 
   const leaveCurrentDoc = useCallback(async (): Promise<FlushResult> => {
     if (!flushAutoSaveRef?.current) {
@@ -976,6 +989,9 @@ export function useFileSystem(
     const releaseLifecycleBlock = blockNoteLifecycle(blockedTargetIds);
     const committedDeletedIds = new Set<string>();
     try {
+      // A link rewrite checks the gate before writing; one already writing
+      // finishes first.
+      await Promise.all(targetIds.map((id) => rewriteWritesRef.current.get(id)));
       // Await any body write that passed the gate before quarantine. A target
       // with newer blocked work is kept live and retried after the gate lifts.
       const safelyDrained: string[] = [];
@@ -1445,7 +1461,7 @@ export function useFileSystem(
       }
       rw.updated = rewriteLinks(disk);
       if (rw.updated === disk || !mayRewrite(rw.docId)) return;
-      if (await rewriteNoteFile(rw.filePath, rw.updated, "renameNote.rewrite", rw.docId)) {
+      if (await trackRewriteWrite(rw.docId, rewriteNoteFile(rw.filePath, rw.updated, "renameNote.rewrite", rw.docId))) {
         committed.set(rw.docId, Date.now());
       }
     };
@@ -1469,7 +1485,7 @@ export function useFileSystem(
       const filePath = libraryStore.getSnapshot().docs.find((entry) => entry.id === onScreen.docId)?.filePath;
       // No file path on the active doc — memory only.
       const landed = !mayRewrite(onScreen.docId) ? false : filePath
-        ? await rewriteNoteFile(filePath, onScreen.updated, "renameNote.rewrite.active", onScreen.docId)
+        ? await trackRewriteWrite(onScreen.docId, rewriteNoteFile(filePath, onScreen.updated, "renameNote.rewrite.active", onScreen.docId))
         : true;
       if (landed) {
         // A pathless note may have been given a file during the awaits.
@@ -1651,6 +1667,13 @@ export function useFileSystem(
     sortAndPersistDocs((prev) => prev.map((entry) => adoptRewrite(entry, rewritten.get(entry.id))), libraryStore.getSnapshot().activeNoteId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
   };
   relinkRetitledNoteNowRef.current = relinkRetitledNoteNow;
+
+  // For the close and folder-move drains: a rewrite still queued or writing
+  // would otherwise be dropped by the close or land in the old folder.
+  const awaitLinkRewrites = useCallback(
+    () => linkRewriteChainRef.current.then(() => undefined, () => undefined),
+    [],
+  );
 
   const toggleNotePinned = useCallback((index: number) => {
     const doc = docsRef.current[index];
@@ -2074,5 +2097,5 @@ export function useFileSystem(
     void saveManifest(docsRef.current, docsRef.current[activeIndexRef.current]?.id ?? null, groupsRef.current).catch(() => {});
   }, [setTrashedNotes]);
 
-  return { importFile, importFiles, saveFile, saveFileAs, newNote, createNoteWithTitle, switchDocument, deleteNote, deleteNotes, duplicateNote, exportNote, renameNote, relinkRetitledNote, toggleNotePinned, setNotesPinned, setNoteColor, setNotesColor, restoreNote, permanentlyDeleteNote, emptyTrash };
+  return { importFile, importFiles, saveFile, saveFileAs, newNote, createNoteWithTitle, switchDocument, deleteNote, deleteNotes, duplicateNote, exportNote, renameNote, relinkRetitledNote, awaitLinkRewrites, toggleNotePinned, setNotesPinned, setNoteColor, setNotesColor, restoreNote, permanentlyDeleteNote, emptyTrash };
 }
