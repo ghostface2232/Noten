@@ -1895,7 +1895,7 @@ export function useFileSystem(
     if (!trashed) return;
 
     let notesDir: string | null = null;
-    try { notesDir = await getNotesDir(); } catch { /* body removal still works */ }
+    try { notesDir = await getNotesDir(); } catch { /* the purge refuses without it */ }
     // A body still on disk keeps its entry, so the user sees it stay in trash
     // and can retry instead of the file being orphaned in .trash.
     if (!await purgeTrashedNoteFiles(tauriFileSystem, notesDir, trashed)) return;

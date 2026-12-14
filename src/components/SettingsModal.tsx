@@ -470,7 +470,15 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
   const i = (key: Parameters<typeof t>[0]) => t(key, locale);
   const [tab, setTab] = useState<TabId>("general");
   const [appVersion, setAppVersion] = useState("");
+  // A purge is irreversible, so both Empty All and a single row's Delete ask first.
+  // The target outlives `confirmOpen` so the closing dialog keeps its wording
+  // through Fluent's exit animation instead of flipping to Empty All's.
+  const [confirmTarget, setConfirmTarget] = useState<{ kind: "all" } | { kind: "note"; note: TrashedNote }>({ kind: "all" });
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const askToPurge = (target: typeof confirmTarget) => {
+    setConfirmTarget(target);
+    setConfirmOpen(true);
+  };
   const updateAvailable = updaterState.status === "available" || updaterState.status === "downloading" || updaterState.status === "ready" || updaterState.status === "installing";
   // Highlights for the version being offered, carried in the updater manifest so
   // they render before the update is installed.
@@ -803,7 +811,7 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
                       size="medium"
                       appearance="subtle"
                       className={styles.subtleButton}
-                      onClick={() => setConfirmOpen(true)}
+                      onClick={() => askToPurge({ kind: "all" })}
                       style={{ ...subtleBtnStyle, color: tokens.colorPaletteRedForeground1 }}
                     >
                       {i("trash.emptyAll")}
@@ -842,7 +850,7 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
                               size="medium"
                               appearance="subtle"
                               className={styles.subtleButton}
-                              onClick={() => onPermanentlyDeleteNote(note.id)}
+                              onClick={() => askToPurge({ kind: "note", note })}
                               style={{ ...subtleBtnStyle, color: tokens.colorPaletteRedForeground1 }}
                             >
                               {i("trash.deletePermanently")}
@@ -995,7 +1003,7 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
       </DialogSurface>
     </Dialog>
 
-    {/* Empty All confirm dialog — must be outside settings Dialog to avoid event interference */}
+    {/* Purge confirm dialog — must be outside settings Dialog to avoid event interference */}
     <Dialog open={confirmOpen} onOpenChange={(_, data) => { if (!data.open) setConfirmOpen(false); }}>
       <DialogSurface
         style={{
@@ -1009,8 +1017,10 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
           boxShadow: themeStyles.surfaceShadow,
         }}
       >
-        <div style={{ fontSize: "14px", color: tokens.colorNeutralForeground1, lineHeight: "1.5", textAlign: "center", userSelect: "none" }}>
-          {i("trash.emptyAllConfirm")}
+        <div style={{ fontSize: "14px", color: tokens.colorNeutralForeground1, lineHeight: "1.5", textAlign: "center", userSelect: "none", overflowWrap: "anywhere" }}>
+          {confirmTarget.kind === "note"
+            ? i("trash.deleteConfirm").replace("{name}", () => confirmTarget.note.fileName)
+            : i("trash.emptyAllConfirm")}
         </div>
         <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginTop: "20px" }}>
           <Button
@@ -1028,7 +1038,8 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
             className={styles.subtleButton}
             onClick={async () => {
               setConfirmOpen(false);
-              await onEmptyTrash();
+              if (confirmTarget.kind === "note") await onPermanentlyDeleteNote(confirmTarget.note.id);
+              else await onEmptyTrash();
             }}
             style={{ ...subtleBtnStyle, color: tokens.colorPaletteRedForeground1 }}
           >
