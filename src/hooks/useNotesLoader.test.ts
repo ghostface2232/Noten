@@ -2385,7 +2385,8 @@ describe("mergeHydratedLibrary — a rename during the load survives the rebase"
     seededIds: new Set(["a"]),
     projectionIds: new Set(),
     deletedIds: new Set(),
-    metaTouchedIds: new Set(),
+    pinTouchedIds: new Set(),
+    colorTouchedIds: new Set(),
     seededGroupIds: new Set(),
     touchedGroupIds: new Set(),
     removedGroupIds: new Set(),
@@ -2441,11 +2442,12 @@ describe("mergeHydratedLibrary — a rename during the load survives the rebase"
 // set one won the rebase, and with the file watcher not yet running nothing
 // brought it back.
 describe("mergeHydratedLibrary — a pin or colour set during the load survives the rebase", () => {
-  const epoch = (metaTouched: string[]): HydrationEpochState => ({
+  const epoch = (pinTouched: string[], colorTouched = pinTouched): HydrationEpochState => ({
     seededIds: new Set(["a"]),
     projectionIds: new Set(),
     deletedIds: new Set(),
-    metaTouchedIds: new Set(metaTouched),
+    pinTouchedIds: new Set(pinTouched),
+    colorTouchedIds: new Set(colorTouched),
     seededGroupIds: new Set(),
     touchedGroupIds: new Set(),
     removedGroupIds: new Set(),
@@ -2483,6 +2485,18 @@ describe("mergeHydratedLibrary — a pin or colour set during the load survives 
       "en",
     );
     expect(merged.docs?.[0]).toMatchObject({ pinned: true, color: "red" });
+  });
+
+  // The live value of the untouched field can be a stale cache projection.
+  it("keeps only the field that changed", () => {
+    const merged = mergeHydratedLibrary(
+      current(doc({ pinned: true, color: "red" })),
+      hydrated(doc({ pinned: false, color: "blue" })),
+      epoch([], ["a"]),
+      "updated-desc",
+      "en",
+    );
+    expect(merged.docs?.[0]).toMatchObject({ pinned: false, color: "red" });
   });
 
   it("takes the disk pin and colour where the epoch saw no change", () => {
