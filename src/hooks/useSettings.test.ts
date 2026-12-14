@@ -382,3 +382,39 @@ describe("useSettings — first-run locale seed (navigator.language)", () => {
     expect(result.current.settings.locale).toBe("ko");
   });
 });
+
+// Windows share settings.json but get no change events, so adopting the whole
+// file on save pulled another window's view state in at a random moment.
+describe("useSettings — two windows", () => {
+  it("keeps another window's focus mode and colour filter out of this one when it saves a setting", async () => {
+    refs.files.set(SETTINGS_PATH, JSON.stringify({ outlinePanelOpen: true, persistColorFilterAcrossRestarts: true }));
+    const a = await mountSettings();
+    const b = await mountSettings();
+
+    await act(async () => { await a.current.update("focusModeEnabled", true); });
+    await act(async () => { await a.current.update("colorFilter", "red"); });
+    await act(async () => { await b.current.update("fontFamily", "serif"); });
+
+    expect(b.current.settings.focusModeEnabled).toBe(false);
+    expect(b.current.settings.colorFilter).toBeNull();
+    expect(b.current.settings.fontFamily).toBe("serif");
+    const disk = JSON.parse(refs.files.get(SETTINGS_PATH)!);
+    expect(disk).toMatchObject({ focusModeEnabled: true, colorFilter: "red", fontFamily: "serif" });
+  });
+
+  it("clears the colour filter on a new window without writing over keys saved since it read the file", async () => {
+    refs.files.set(SETTINGS_PATH, JSON.stringify({ colorFilter: "red", persistColorFilterAcrossRestarts: false }));
+    const fs = await import("@tauri-apps/plugin-fs");
+    const read = vi.mocked(fs.readTextFile);
+    const realRead = read.getMockImplementation()!;
+    // Another window saves a key right after this one read the file.
+    read.mockImplementationOnce(async (path, options) => {
+      const text = await realRead(path, options);
+      refs.files.set(SETTINGS_PATH, JSON.stringify({ ...JSON.parse(text), fontFamily: "serif" }));
+      return text;
+    });
+    await mountSettings();
+    await waitFor(() => expect(JSON.parse(refs.files.get(SETTINGS_PATH)!).colorFilter).toBeNull());
+    expect(JSON.parse(refs.files.get(SETTINGS_PATH)!).fontFamily).toBe("serif");
+  });
+});

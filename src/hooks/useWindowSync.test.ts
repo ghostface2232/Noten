@@ -192,6 +192,30 @@ describe("useWindowSync — remote body update", () => {
       updatedAt: 10_000,
     });
   });
+  // The event carries no title. Keeping the old auto-title let this window's
+  // next persist write it over the peer's sidecar with the newer timestamp.
+  it("derives an auto-title from the adopted body", async () => {
+    const { result } = renderWindowSync(async () => true, [makeDoc("a"), makeDoc("b")]);
+    await waitFor(() => expect(refs.handlers.has("doc-updated")).toBe(true));
+    act(() => {
+      refs.handlers.get("doc-updated")?.({
+        payload: { sourceWindow: "window-b", docId: "b", content: "# New first line\n\nrest", updatedAt: 9000 },
+      });
+    });
+    expect(result.current.docs.find((doc) => doc.id === "b")?.fileName).toBe("New first line");
+  });
+
+  it("keeps a manual title when it adopts a body", async () => {
+    const { result } = renderWindowSync(async () => true, [makeDoc("a"), { ...makeDoc("b"), fileName: "Named", customName: true }]);
+    await waitFor(() => expect(refs.handlers.has("doc-updated")).toBe(true));
+    act(() => {
+      refs.handlers.get("doc-updated")?.({
+        payload: { sourceWindow: "window-b", docId: "b", content: "# New first line", updatedAt: 9000 },
+      });
+    });
+    expect(result.current.docs.find((doc) => doc.id === "b")?.fileName).toBe("Named");
+  });
+
   it("ignores a body event that predates a body this window already saved", async () => {
     const { result } = renderWindowSync(async () => true, [makeDoc("a"), makeDoc("b")]);
     await waitFor(() => expect(refs.handlers.has("doc-updated")).toBe(true));

@@ -209,10 +209,14 @@ function quoteDepth(line: string): { depth: number; body: string } {
  * code blanked out: front matter, fenced code, `$$` math blocks and HTML
  * comments are skipped, as the editor keeps them as source. Indented code
  * blocks are not recognised; their lines read as prose.
+ *
+ * `at.masked` is the whole line with code and comments blanked, so its offsets
+ * are the line's own, and `at.index` counts lines from the end of any front
+ * matter, split on `\n`.
  */
 export function forEachProseLine(
   markdown: string,
-  visit: (line: string, original: string) => void,
+  visit: (line: string, original: string, at: { masked: string; index: number }) => void,
   codePlaceholder = " ",
 ): void {
   const lines = markdown.slice(frontMatterEnd(markdown)).split("\n").map((line) => line.replace(/\r$/, ""));
@@ -311,28 +315,33 @@ export function forEachProseLine(
     const blanked = blankInlineSource(line, codePlaceholder, codeSpan);
     let kept = "";
     let original = "";
+    let masked = "";
     let at = 0;
     while (at < blanked.length) {
       if (inlineComment) {
         const close = blanked.indexOf("-->", at);
-        if (close < 0) { at = blanked.length; break; }
+        const end = close < 0 ? blanked.length : close + 3;
+        masked += codePlaceholder.repeat(end - at);
+        at = end;
+        if (close < 0) break;
         inlineComment = false;
-        at = close + 3;
         continue;
       }
       const openAt = blanked.indexOf("<!--", at);
       const opens = openAt >= 0 && closesInParagraph(blanked, i, openAt + 4);
       const stop = opens ? openAt : blanked.length;
       kept += blanked.slice(at, stop);
+      masked += blanked.slice(at, stop);
       original += line.slice(at, stop);
       if (!opens) break;
       inlineComment = true;
+      masked += codePlaceholder.repeat(4);
       at = openAt + 4;
     }
     inParagraph = !HEADING.test(body);
     // A heading is one line; a code span cannot run on past it.
     if (!inParagraph) codeSpan.open = 0;
-    if (kept.trim()) visit(kept, original);
+    if (kept.trim()) visit(kept, original, { masked, index: i });
   }
 }
 
@@ -385,6 +394,38 @@ export function extractNoteRefs(markdown: string): NoteRefs {
     }
   }, "\ufffc");
   return { links, tags: [...tagDetails.keys()], tagDetails };
+}
+
+/**
+ * Rewrites every wiki link in `markdown` whose target reads as `oldTitle` to
+ * point at `newTitle`. A link is found and read exactly as `extractNoteRefs`
+ * reads it (and so as backlinks count it): `[[ Old ]]`, a decomposed Hangul
+ * spelling and a legacy-escaped `[[my\_note]]` are rewritten, and text in
+ * code, math, comments or front matter, which is not a link, is left alone.
+ */
+export function rewriteWikiLinks(markdown: string, oldTitle: string, newTitle: string): string {
+  const wanted = normalizeNoteTitle(oldTitle);
+  if (!wanted || !markdown.includes("[[")) return markdown;
+  const head = frontMatterEnd(markdown);
+  const lines = markdown.slice(head).split("\n");
+  let changed = false;
+  forEachProseLine(markdown, (_line, _original, { masked, index }) => {
+    const raw = lines[index];
+    let out = "";
+    let last = 0;
+    for (const match of masked.matchAll(WIKI_LINK)) {
+      // Placeholders are kept in the body, unlike extractNoteRefs, so a link
+      // holding code or a comment never matches: replacing it would drop them.
+      const target = undoSavedEscaping(match[1].trim());
+      if (normalizeNoteTitle(target) !== wanted) continue;
+      out += raw.slice(last, match.index) + `[[${newTitle}]]`;
+      last = match.index + match[0].length;
+    }
+    if (last === 0) return;
+    lines[index] = out + raw.slice(last);
+    changed = true;
+  }, "\ufffc");
+  return changed ? markdown.slice(0, head) + lines.join("\n") : markdown;
 }
 
 /**

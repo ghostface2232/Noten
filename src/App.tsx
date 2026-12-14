@@ -18,7 +18,7 @@ import {
 import { getCurrentWindow, Effect, LogicalSize } from "@tauri-apps/api/window";
 import { useMarkdownState } from "./hooks/useMarkdownState";
 import { getCurrentMarkdown, useFileSystem } from "./hooks/useFileSystem";
-import { saveManifest, flushPersistence, sortNotes, useNotesLoader, getNotesDir, getDefaultNotesDir, setNotesDir, restoreNotesDir, resetNotesDir, migrationInProgress, setMigrationInProgress } from "./hooks/useNotesLoader";
+import { deriveTitle, saveManifest, flushPersistence, sortNotes, useNotesLoader, getNotesDir, getDefaultNotesDir, setNotesDir, restoreNotesDir, resetNotesDir, migrationInProgress, setMigrationInProgress } from "./hooks/useNotesLoader";
 import { useAutoSave, type FlushResult } from "./hooks/useAutoSave";
 import { useNoteGroups } from "./hooks/useNoteGroups";
 import { useSettings, type ParagraphSpacing, type SidePanelTab } from "./hooks/useSettings";
@@ -1371,11 +1371,20 @@ function App() {
         });
         if (!wrote) return false;
         const restoredAt = Date.now();
+        // The restored body may have a different first line. Nothing else
+        // re-derives the title here, and the persist below writes the sidecar.
         setDocs((prev) => prev.map((doc) => (
           doc.id === record.docId
-            ? { ...doc, content: record.content, updatedAt: restoredAt, isDirty: false }
+            ? {
+                ...doc,
+                content: record.content,
+                fileName: doc.customName ? doc.fileName : deriveTitle(record.content) || doc.fileName,
+                updatedAt: restoredAt,
+                isDirty: false,
+              }
             : doc
         )));
+        void saveManifest(docs, docs[activeIndexRef.current]?.id ?? null, groupsRef.current).catch(() => {});
         // The editor is still showing the pre-recovery body for the open note,
         // and its next keystroke would serialize THAT back over what we just
         // restored. Repoint it before anyone can type.
@@ -1555,6 +1564,26 @@ function App() {
     setPendingOpen(null);
     handleNavigateToDoc(pendingOpen.noteId);
   }, [pendingOpen, activeNoteId, docs, handleNavigateToDoc]);
+  // Links to an auto-titled note follow its title once the note is left, not
+  // each title its first line passes through while typed (relinkRetitledNote).
+  // Only a note typed in here: a window that only showed a peer's edits would
+  // relink late, and a title read during the load can be the cache's.
+  const openedTitleRef = useRef<{ id: string; title: string; edited: boolean } | null>(null);
+  const relinkRetitledNote = fs.relinkRetitledNote;
+  useEffect(() => {
+    if (state.isDirty && openedTitleRef.current?.id === activeNoteId) openedTitleRef.current.edited = true;
+  }, [state.isDirty, activeNoteId]);
+  useEffect(() => {
+    // A reload or folder change owns the library until it settles.
+    if (isLoading) {
+      openedTitleRef.current = null;
+      return;
+    }
+    const opened = openedTitleRef.current;
+    if (opened && opened.id === activeNoteId) return;
+    if (opened?.edited) void relinkRetitledNote(opened.id, opened.title);
+    openedTitleRef.current = activeDoc ? { id: activeDoc.id, title: activeDoc.fileName, edited: false } : null;
+  }, [activeNoteId, isLoading, relinkRetitledNote]);
   const handleCreateNoteFromPalette = useCallback((title: string) => {
     const from = docsRef.current[activeIndexRef.current]?.id ?? null;
     void fs.createNoteWithTitle(title).then((noteId) => {

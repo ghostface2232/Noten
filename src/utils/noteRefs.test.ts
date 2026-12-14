@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   collectTags, extractNoteRefs, findBacklinks, findTagSnippet, forEachProseLine,
-  NoteRefIndex, noteHasTag, parseTagQuery,
+  NoteRefIndex, noteHasTag, parseTagQuery, rewriteWikiLinks,
 } from "./noteRefs";
 import type { NoteDoc, NoteGroup } from "./noteTypes";
 
@@ -229,5 +229,47 @@ describe("NoteRefIndex", () => {
     expect(index.refsOf({ ...a, content: "[[y]]" })).not.toBe(first);
     index.retain([]);
     expect(index.refsOf({ ...a, content: "[[y]]" }).links[0].target).toBe("y");
+  });
+});
+
+// The rename rewrite used a raw `[[Old]]` regex, so links backlinks counted
+// were left to break, and `[[Old]]` in code, which is not a link, was changed.
+describe("rewriteWikiLinks", () => {
+  it.each([
+    ["a plain link", "see [[Old]] here", "see [[New]] here"],
+    ["another casing", "[[old]] and [[OLD]]", "[[New]] and [[New]]"],
+    ["padded brackets", "[[ Old ]]", "[[New]]"],
+    ["a legacy escape", "[[my\\_note]]", "[[New]]", "my_note"],
+    ["a legacy entity", "[[R&amp;D]]", "[[New]]", "R&D"],
+    ["a decomposed Hangul spelling", "[[\u1112\u1161\u11ab]]", "[[New]]", "\ud55c"],
+    ["a link in a quote and a list", "> - [[Old]]", "> - [[New]]"],
+    ["CRLF line endings", "a\r\n[[Old]]\r\nb", "a\r\n[[New]]\r\nb"],
+  ])("rewrites %s", (_name, markdown, expected, oldTitle = "Old") => {
+    expect(rewriteWikiLinks(markdown, oldTitle, "New")).toBe(expected);
+  });
+
+  it.each([
+    ["a fenced block", "```\n[[Old]]\n```"],
+    ["inline code", "`[[Old]]`"],
+    ["front matter", "---\nlink: \"[[Old]]\"\n---\nbody"],
+    ["a comment", "<!-- [[Old]] -->"],
+    ["another title", "[[Older]]"],
+  ])("leaves %s alone", (_name, markdown) => {
+    expect(rewriteWikiLinks(markdown, "Old", "New")).toBe(markdown);
+  });
+
+  it("rewrites the prose around code it leaves alone", () => {
+    expect(rewriteWikiLinks("[[Old]] `[[Old]]` <!-- [[Old]] --> [[Old]]", "Old", "New"))
+      .toBe("[[New]] `[[Old]]` <!-- [[Old]] --> [[New]]");
+  });
+
+  it("leaves a link holding code or a comment in its brackets as written", () => {
+    for (const markdown of ["[[Old`x`]]", "[[Old<!-- k -->]]"]) {
+      expect(rewriteWikiLinks(markdown, "Old", "New")).toBe(markdown);
+    }
+  });
+
+  it("writes a replacement holding $ characters literally", () => {
+    expect(rewriteWikiLinks("[[Old]]", "Old", "$& $1")).toBe("[[$& $1]]");
   });
 });

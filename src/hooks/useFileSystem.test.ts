@@ -151,7 +151,8 @@ vi.mock("../utils/atomicWrite", async () => {
   };
 });
 
-vi.mock("../utils/documentTitle", () => ({
+vi.mock("../utils/documentTitle", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../utils/documentTitle")>(),
   getDefaultDocumentTitle: vi.fn(() => "Untitled"),
 }));
 
@@ -167,6 +168,7 @@ vi.mock("./useWindowSync", () => ({
   emitDocCreated: vi.fn(),
   emitDocDeleted: vi.fn(),
   emitDocRenamed: vi.fn(),
+  emitDocUpdated: vi.fn(),
   emitGroupsDelta: vi.fn(),
   emitNoteColorUpdated: vi.fn(),
   emitNotePinnedUpdated: vi.fn(),
@@ -1869,6 +1871,190 @@ describe("useFileSystem — renameNote keeps the active note", () => {
 
     const committed = libraryStore.getSnapshot().docs;
     expect(setActiveIndex).toHaveBeenLastCalledWith(committed.findIndex((d) => d.id === "linker"));
+  });
+});
+
+// The rewrite reads links as backlinks do: a padded link is a link to the
+// note, and `[[Old]]` in code is not one.
+describe("useFileSystem — renameNote rewrites the links backlinks count", () => {
+  it("rewrites a padded link and leaves one in code", async () => {
+    const body = "[[ Old ]] and `[[Old]]`";
+    readMock.mockImplementation(async () => body);
+    const renamed = makeDoc("renamed", { fileName: "Old", customName: true });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: body });
+    const { result } = renderFs({ docs: [elsewhere, renamed, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.renameNote(1, "New"); });
+
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "[[New]] and `[[Old]]`");
+    // Peers take the rewritten body as they take a save.
+    expect(windowSyncModule.emitDocUpdated).toHaveBeenCalledWith(
+      "linker", "/notes/linker.md", "[[New]] and `[[Old]]`", expect.any(Number),
+    );
+  });
+});
+
+// An auto-title follows the first line, so editing it broke every link to the
+// note. Leaving the note rewrites them once, from the title it was opened with.
+describe("useFileSystem — relinkRetitledNote", () => {
+  it("rewrites links from the title the note was opened with to its title now", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
+    expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.content).toBe("see [[New]]");
+  });
+
+  // Every note with a link used to be flushed and read, one at a time, now
+  // on note switches rather than only on renames.
+  it("reads only the notes that link to the old title", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const unrelated = makeDoc("unrelated", { content: "see [[Another]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker, unrelated], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(readMock).not.toHaveBeenCalledWith("/notes/unrelated.md");
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
+  });
+
+  // A rename queued behind another started before docsRef caught up with it.
+  it("renames a note twice in a row from the title the first rename set", async () => {
+    let disk = "see [[Old]]";
+    readMock.mockImplementation(async () => disk);
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const target = makeDoc("target", { fileName: "Old", customName: true });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, target, linker], activeIndex: 0 });
+
+    await act(async () => {
+      await Promise.all([result.current.renameNote(1, "Mid"), result.current.renameNote(1, "Final")]);
+    });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[Final]]");
+  });
+
+  // The leaving note's save commits its new title to the store just before
+  // the relink reads it; docsRef catches up only at the next render.
+  it("reads the title the save just committed, not the last render's", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "Old" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => {
+      libraryStore.commit({
+        docs: libraryStore.getSnapshot().docs.map((doc) => (doc.id === "retitled" ? { ...doc, fileName: "New" } : doc)),
+      }, "local");
+      await result.current.relinkRetitledNote("retitled", "Old");
+    });
+
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
+  });
+
+  // Peers drop a body event older than the newest body they have seen, and a
+  // save of the note during the rewrite's awaits is newer than its start.
+  it("stamps a rewrite with the time it landed", async () => {
+    let clock = 1000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    readMock.mockImplementation(async () => { clock = 5000; return "see [[Old]]"; });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    try {
+      await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    expect(windowSyncModule.emitDocUpdated).toHaveBeenCalledWith("linker", "/notes/linker.md", "see [[New]]", 5000);
+  });
+
+  // An unsaved note's saved text may hold a link its memory copy lacks yet.
+  it("rewrites an unsaved note whose first link is not in memory yet", async () => {
+    readMock.mockImplementation(async () => "hello [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "hello", isDirty: true });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "hello [[New]]");
+  });
+
+  // Text typed in the note switched to, before the leaving note's save let
+  // the relink start, is in the editor but not yet in the store.
+  it("keeps text typed in the open note before the relink starts", async () => {
+    readMock.mockImplementation(async () => "Hello [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const open = makeDoc("open", { content: "Hello [[Old]]", isDirty: true });
+    const { result } = renderFs({ docs: [open, retitled], activeIndex: 0, state: makeState({ isDirty: true }) });
+    refs.editorContent = "Hello [[Old]] world";
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).toHaveBeenLastCalledWith("/notes/open.md", "Hello [[New]] world");
+  });
+
+  // Two rewrites at once each read the note before the other wrote it, and
+  // the second write dropped the first one's link.
+  it("runs link rewrites one after another", async () => {
+    let disk = "see [[Old]] and [[Foo]]";
+    readMock.mockImplementation(async () => { await Promise.resolve(); return disk; });
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      await Promise.resolve();
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const first = makeDoc("first", { fileName: "New" });
+    const second = makeDoc("second", { fileName: "Bar" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, first, second, linker], activeIndex: 0 });
+
+    await act(async () => {
+      await Promise.all([
+        result.current.relinkRetitledNote("first", "Old"),
+        result.current.relinkRetitledNote("second", "Foo"),
+      ]);
+    });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[New]] and [[Bar]]");
+  });
+
+  it.each([
+    ["the title is manual", { fileName: "New", customName: true }, []],
+    ["another note holds the new title", { fileName: "New" }, [makeDoc("other", { fileName: "New" })]],
+    ["another note holds the old title", { fileName: "New" }, [makeDoc("other", { fileName: "Old" })]],
+    ["the title did not change", { fileName: "Old" }, []],
+    ["the note was opened with a placeholder title", { fileName: "New" }, [], "Untitled 2"],
+  ])("leaves links alone when %s", async (_name, retitledFields, extra, titleAtOpen = "Old") => {
+    readMock.mockImplementation(async () => `see [[${titleAtOpen}]]`);
+    const retitled = makeDoc("retitled", retitledFields as Partial<NoteDoc>);
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: `see [[${titleAtOpen}]]` });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker, ...(extra as NoteDoc[])], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", titleAtOpen as string); });
+
+    expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
   });
 });
 

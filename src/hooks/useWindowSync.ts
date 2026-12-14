@@ -5,6 +5,7 @@ import { readTextFile } from "@tauri-apps/plugin-fs";
 import { sortNotes, type NoteDoc, type NoteGroup, type TrashedNote } from "./useNotesLoader";
 import type { TiptapEditorHandle } from "../components/TiptapEditor";
 import { syncGroupsSnapshotFromDisk, getNotesDir } from "./useNotesLoader";
+import { deriveTitle } from "../utils/noteText";
 import type { LibrarySnapshot, LibraryUpdater } from "../utils/libraryStore";
 import type { Locale, NotesSortOrder } from "./useSettings";
 import type { NoteColorId } from "../utils/noteColors";
@@ -121,7 +122,7 @@ const WINDOW_LABEL = getCurrentWindow().label;
 
 // Newest body revision this window has seen on the doc-updated channel, per
 // doc: our own persisted saves plus every peer body we accepted. A doc's own
-// `updatedAt` cannot serve as this clock — renames and pin/color writes bump it
+// `updatedAt` cannot serve as this clock — a rename bumps it
 // without touching the body, which is exactly why applying a remote body keeps
 // max(updatedAt) instead of the event's value. Without a body-specific clock,
 // a doc-updated that lost the race (two peers saving the same note, or an
@@ -287,12 +288,20 @@ export function useWindowSync(
       // (our own autosave) resolves conflicts, not remote events.
       if (current.docs[idx].isDirty) return null;
       const docs = [...current.docs];
-      // Titles are sidecar/rename metadata. A delayed body notification
-      // must not roll a newer rename back in the receiving window.
+      const doc = docs[idx];
+      // The event carries no title, so an auto-title is derived here as the
+      // peer derived it. Keeping the old one let this window's next persist
+      // write it over the peer's sidecar with the newer timestamp. A manual
+      // title, or one from metadata newer than this body, is left alone, so
+      // a delayed body cannot roll a rename or a later edit's title back.
+      const fileName = !doc.customName && updatedAt >= doc.updatedAt
+        ? deriveTitle(content) || doc.fileName
+        : doc.fileName;
       docs[idx] = {
-        ...docs[idx],
+        ...doc,
         content,
-        updatedAt: Math.max(docs[idx].updatedAt, updatedAt),
+        fileName,
+        updatedAt: Math.max(doc.updatedAt, updatedAt),
         isDirty: false,
       };
       return { docs };

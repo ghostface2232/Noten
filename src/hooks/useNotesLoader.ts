@@ -279,6 +279,13 @@ export interface HydrationEpochState {
   readonly projectionIds: ReadonlySet<string>;
   /** Ids a non-loader commit removed this epoch: peer or local deletions. */
   readonly deletedIds: ReadonlySet<string>;
+  /**
+   * Seeded ids whose pin, or colour, a non-loader commit changed this epoch.
+   * Neither touches updatedAt, so the body comparison cannot see them. Kept
+   * apart: the live value of the field nobody touched may be a stale cache.
+   */
+  readonly pinTouchedIds: ReadonlySet<string>;
+  readonly colorTouchedIds: ReadonlySet<string>;
   /** Group ids the loader itself put in the store this epoch. */
   readonly seededGroupIds: ReadonlySet<string>;
   /** Group ids a non-loader commit added or changed this epoch. */
@@ -327,12 +334,16 @@ export function mergeHydratedLibrary(
     const diskBodyWins = epoch.projectionIds.has(doc.id)
       || live.content === doc.content
       || live.updatedAt <= doc.updatedAt;
+    const base = diskBodyWins ? doc : { ...doc, content: live.content, updatedAt: live.updatedAt };
     // The sidecar this read can predate a rename, whether it landed during the
     // load or is still queued in a peer; the manual pair survives the rebase.
-    docs.push(keepManualTitle(
-      live,
-      diskBodyWins ? doc : { ...doc, content: live.content, updatedAt: live.updatedAt },
-    ));
+    // Likewise a pin or colour set while it was in flight.
+    const withMeta = {
+      ...base,
+      ...(epoch.pinTouchedIds.has(doc.id) ? { pinned: live.pinned } : {}),
+      ...(epoch.colorTouchedIds.has(doc.id) ? { color: live.color } : {}),
+    };
+    docs.push(keepManualTitle(live, withMeta));
   }
   const hydratedIds = new Set(hydrated.docs.map((doc) => doc.id));
   for (const live of current.docs) {
@@ -1663,6 +1674,8 @@ export function useNotesLoader(
       const projectionIds = new Set<string>();
       // Ids a non-loader commit removed from the store this epoch.
       const deletedIds = new Set<string>();
+      const pinTouchedIds = new Set<string>();
+      const colorTouchedIds = new Set<string>();
       // The same three questions for groups and trash. A peer that trashes,
       // restores, or regroups a note while we load commits only to the store;
       // the disk read that started before it knows nothing about the change.
@@ -1675,6 +1688,8 @@ export function useNotesLoader(
         seededIds,
         projectionIds,
         deletedIds,
+        pinTouchedIds,
+        colorTouchedIds,
         seededGroupIds,
         touchedGroupIds,
         removedGroupIds,
@@ -1706,7 +1721,11 @@ export function useNotesLoader(
             // A peer/local/watcher write to a projected id supersedes the
             // placeholder, including one that clears the body to "".
             if (!live) deletedIds.add(id);
-            else if (live !== doc) projectionIds.delete(id);
+            else if (live !== doc) {
+              projectionIds.delete(id);
+              if (live.pinned !== doc.pinned) pinTouchedIds.add(id);
+              if (live.color !== doc.color) colorTouchedIds.add(id);
+            }
           }
           for (const [id, group] of observedGroups) {
             const live = nextGroups.get(id);

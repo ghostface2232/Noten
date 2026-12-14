@@ -5,6 +5,11 @@ const BASE_TITLES: Record<Locale, string> = {
   en: "Untitled",
 };
 
+/** Whether `name` is a placeholder title a new note gets, in either locale. */
+export function isDefaultDocumentTitle(name: string): boolean {
+  return Object.values(BASE_TITLES).some((base) => name === base || new RegExp(`^${base} \\d+$`).test(name));
+}
+
 export function getDefaultDocumentTitle(locale: Locale, existingNames?: string[]): string {
   const base = BASE_TITLES[locale];
   if (!existingNames || existingNames.length === 0) return base;
