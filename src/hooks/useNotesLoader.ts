@@ -279,6 +279,11 @@ export interface HydrationEpochState {
   readonly projectionIds: ReadonlySet<string>;
   /** Ids a non-loader commit removed this epoch: peer or local deletions. */
   readonly deletedIds: ReadonlySet<string>;
+  /**
+   * Seeded ids whose pin or colour a non-loader commit changed this epoch.
+   * Neither touches updatedAt, so the body comparison cannot see them.
+   */
+  readonly metaTouchedIds: ReadonlySet<string>;
   /** Group ids the loader itself put in the store this epoch. */
   readonly seededGroupIds: ReadonlySet<string>;
   /** Group ids a non-loader commit added or changed this epoch. */
@@ -327,11 +332,13 @@ export function mergeHydratedLibrary(
     const diskBodyWins = epoch.projectionIds.has(doc.id)
       || live.content === doc.content
       || live.updatedAt <= doc.updatedAt;
+    const base = diskBodyWins ? doc : { ...doc, content: live.content, updatedAt: live.updatedAt };
     // The sidecar this read can predate a rename, whether it landed during the
     // load or is still queued in a peer; the manual pair survives the rebase.
+    // Likewise a pin or colour set while it was in flight.
     docs.push(keepManualTitle(
       live,
-      diskBodyWins ? doc : { ...doc, content: live.content, updatedAt: live.updatedAt },
+      epoch.metaTouchedIds.has(doc.id) ? { ...base, pinned: live.pinned, color: live.color } : base,
     ));
   }
   const hydratedIds = new Set(hydrated.docs.map((doc) => doc.id));
@@ -1663,6 +1670,7 @@ export function useNotesLoader(
       const projectionIds = new Set<string>();
       // Ids a non-loader commit removed from the store this epoch.
       const deletedIds = new Set<string>();
+      const metaTouchedIds = new Set<string>();
       // The same three questions for groups and trash. A peer that trashes,
       // restores, or regroups a note while we load commits only to the store;
       // the disk read that started before it knows nothing about the change.
@@ -1675,6 +1683,7 @@ export function useNotesLoader(
         seededIds,
         projectionIds,
         deletedIds,
+        metaTouchedIds,
         seededGroupIds,
         touchedGroupIds,
         removedGroupIds,
@@ -1706,7 +1715,10 @@ export function useNotesLoader(
             // A peer/local/watcher write to a projected id supersedes the
             // placeholder, including one that clears the body to "".
             if (!live) deletedIds.add(id);
-            else if (live !== doc) projectionIds.delete(id);
+            else if (live !== doc) {
+              projectionIds.delete(id);
+              if (live.pinned !== doc.pinned || live.color !== doc.color) metaTouchedIds.add(id);
+            }
           }
           for (const [id, group] of observedGroups) {
             const live = nextGroups.get(id);

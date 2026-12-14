@@ -717,6 +717,35 @@ describe("useNotesLoader — canonical library store adapter", () => {
     expect(snapshot.docs[0].updatedAt).toBe(a.updatedAt + 5000);
   });
 
+  // useWindowSync's note-pinned/color receivers commit without touching
+  // updatedAt, and the file watcher is not running yet to bring it back.
+  it("keeps a pin and colour a peer set between reconcile and the final commit", async () => {
+    let releaseReconcile!: () => void;
+    refs.reconcileGate = new Promise<void>((resolve) => { releaseReconcile = resolve; });
+    const a = makeDoc("a");
+    refs.fs!.seedTextFile(a.filePath, "body-a");
+    refs.decomposedDocs = [a];
+    refs.localCache = {
+      version: 2,
+      notesDirectory: "/test-appdata/notes",
+      notes: [{ id: a.id, filePath: a.filePath, fileName: a.fileName, createdAt: a.createdAt, updatedAt: a.updatedAt }],
+    };
+    const { result } = renderHook(() => useNotesLoader("en", "updated-desc"));
+    await waitFor(() => expect(reconcileFolderModule.reconcileFolder).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.commitLibraryFromRemote((current) => ({
+      docs: current.docs.map((doc) => (doc.id === "a" ? { ...doc, pinned: true, color: "red" as const } : doc)),
+    })));
+
+    await act(async () => {
+      releaseReconcile();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false), { timeout: 2000 });
+
+    expect(libraryStore.getSnapshot().docs[0]).toMatchObject({ content: "body-a", pinned: true, color: "red" });
+  });
+
   it("does not persist or flush the cache projection while hydration is in flight", async () => {
     let releaseReconcile!: () => void;
     refs.reconcileGate = new Promise<void>((resolve) => { releaseReconcile = resolve; });
@@ -2356,6 +2385,7 @@ describe("mergeHydratedLibrary — a rename during the load survives the rebase"
     seededIds: new Set(["a"]),
     projectionIds: new Set(),
     deletedIds: new Set(),
+    metaTouchedIds: new Set(),
     seededGroupIds: new Set(),
     touchedGroupIds: new Set(),
     removedGroupIds: new Set(),
@@ -2404,5 +2434,66 @@ describe("mergeHydratedLibrary — a rename during the load survives the rebase"
       "en",
     );
     expect(merged.docs?.[0]).toMatchObject({ fileName: "Renamed elsewhere", customName: true });
+  });
+});
+
+// A pin or colour leaves updatedAt alone, so the disk read taken before a peer
+// set one won the rebase, and with the file watcher not yet running nothing
+// brought it back.
+describe("mergeHydratedLibrary — a pin or colour set during the load survives the rebase", () => {
+  const epoch = (metaTouched: string[]): HydrationEpochState => ({
+    seededIds: new Set(["a"]),
+    projectionIds: new Set(),
+    deletedIds: new Set(),
+    metaTouchedIds: new Set(metaTouched),
+    seededGroupIds: new Set(),
+    touchedGroupIds: new Set(),
+    removedGroupIds: new Set(),
+    seededTrashIds: new Set(),
+    trashRemovals: new Map(),
+  });
+  const doc = (overrides: Partial<NoteDoc>): NoteDoc => ({
+    id: "a",
+    filePath: "/notes/a.md",
+    fileName: "A",
+    isDirty: false,
+    content: "body",
+    createdAt: 1000,
+    updatedAt: 1000,
+    ...overrides,
+  });
+  const current = (live: NoteDoc): LibrarySnapshot => ({
+    docs: [live],
+    groups: [],
+    trashedNotes: [],
+    activeNoteId: "a",
+    revision: 1,
+    directoryGeneration: 1,
+    notesDirectory: "/notes",
+    origin: "local",
+  });
+  const hydrated = (disk: NoteDoc) => ({ docs: [disk], groups: [], trashedNotes: [], activeNoteId: "a" });
+
+  it("keeps the live pin and colour of a note changed while the load ran", () => {
+    const merged = mergeHydratedLibrary(
+      current(doc({ pinned: true, color: "red" })),
+      hydrated(doc({})),
+      epoch(["a"]),
+      "updated-desc",
+      "en",
+    );
+    expect(merged.docs?.[0]).toMatchObject({ pinned: true, color: "red" });
+  });
+
+  it("takes the disk pin and colour where the epoch saw no change", () => {
+    const merged = mergeHydratedLibrary(
+      current(doc({ pinned: true, color: "red" })),
+      hydrated(doc({})),
+      epoch([]),
+      "updated-desc",
+      "en",
+    );
+    expect(merged.docs?.[0].pinned).toBeFalsy();
+    expect(merged.docs?.[0].color).toBeUndefined();
   });
 });
