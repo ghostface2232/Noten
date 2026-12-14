@@ -6,8 +6,11 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # Not every .md: the round-trip tests read Markdown fixtures under src/.
     paths-ignore:
-      - "**/*.md"
+      - "*.md"
+      - "**/AGENTS.md"
+      - "**/README.md"
       - "docs/**"
       - "LICENSE"
   workflow_dispatch:
