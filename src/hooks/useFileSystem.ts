@@ -1522,7 +1522,7 @@ export function useFileSystem(
   // while a later one looked for [[New]] and found none), and could write the
   // same note's temp file at once.
   const linkRewriteChainRef = useRef<Promise<unknown>>(Promise.resolve());
-  const renameNoteNowRef = useRef<(targetId: string, newName: string) => Promise<RenameNoteResult>>(
+  const renameNoteNowRef = useRef<(targetId: string, newName: string, titleAtOpen?: string) => Promise<RenameNoteResult>>(
     async () => ({ renamed: false, linkRewriteSkipped: false }),
   );
   const relinkRetitledNoteNowRef = useRef<(docId: string, titleAtOpen: string) => Promise<void>>(async () => {});
@@ -1534,15 +1534,14 @@ export function useFileSystem(
 
   // `titleAtOpen`: the auto-title the note had when opened, if its first line
   // was edited since. Those links follow only once the note is left, and the
-  // manual name ends auto-titling, so they are followed first or never.
+  // manual name ends auto-titling, so the rename rewrites them instead.
   const renameNote = useCallback((index: number, newName: string, titleAtOpen?: string): Promise<RenameNoteResult> => {
     // The index is this render's; queued behind another rewrite, the list may
     // have moved, so the note is carried by id.
     const targetId = docsRef.current[index]?.id;
     if (!targetId) return Promise.resolve({ renamed: false, linkRewriteSkipped: false });
-    if (titleAtOpen !== undefined) void onLinkRewriteChain(() => relinkRetitledNoteNowRef.current(targetId, titleAtOpen));
     // Through a ref, so a queued run uses the render current when it starts.
-    return onLinkRewriteChain(() => renameNoteNowRef.current(targetId, newName));
+    return onLinkRewriteChain(() => renameNoteNowRef.current(targetId, newName, titleAtOpen));
   }, [onLinkRewriteChain]);
 
   // The library as a queued rewrite starts on: the store, since a rewrite or
@@ -1579,7 +1578,7 @@ export function useFileSystem(
       }
   );
 
-  const renameNoteNow = async (targetId: string, newName: string): Promise<RenameNoteResult> => {
+  const renameNoteNow = async (targetId: string, newName: string, titleAtOpen?: string): Promise<RenameNoteResult> => {
     const { docs: liveDocs, activeDocId } = getStoreDocsSnapshot();
     const doc = liveDocs.find((entry) => entry.id === targetId);
     if (!doc) return { renamed: false, linkRewriteSkipped: false };
@@ -1587,7 +1586,11 @@ export function useFileSystem(
     const trimmed = newName.trim();
     if (!trimmed || trimmed === doc.fileName) return { renamed: false, linkRewriteSkipped: false };
 
-    const oldName = doc.fileName;
+    // Links still name the title the note had when opened if its first line
+    // was edited since, as they follow it only once the note is left.
+    const oldName = titleAtOpen !== undefined && !doc.customName && !isDefaultDocumentTitle(titleAtOpen)
+      ? titleAtOpen
+      : doc.fileName;
     // `[[OldTitle]]` identifies its target by title alone, so when two notes
     // share the old title there is no way to tell which one any given link
     // meant. Rewriting them all would silently re-point links that belonged to

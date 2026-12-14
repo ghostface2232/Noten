@@ -1946,6 +1946,27 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(disk).toBe("see [[Final]]");
   });
 
+  // A relink ahead of the rename bailed on an intermediate title another note
+  // held, and the rename then found that title ambiguous and rewrote nothing.
+  it("renames from the opened title though another note holds the edited one", async () => {
+    let disk = "see [[Old]]";
+    readMock.mockImplementation(async () => disk);
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const elsewhere = makeDoc("elsewhere", { fileName: "Mid", content: "other" });
+    const target = makeDoc("target", { fileName: "Mid", content: "Mid" });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, target, linker], activeIndex: 0 });
+
+    let outcome!: Awaited<ReturnType<typeof result.current.renameNote>>;
+    await act(async () => { outcome = await result.current.renameNote(1, "Final", "Old"); });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[Final]]");
+    expect(outcome.linkRewriteSkipped).toBe(false);
+  });
+
   // A rename queued behind another started before docsRef caught up with it.
   it("renames a note twice in a row from the title the first rename set", async () => {
     let disk = "see [[Old]]";
