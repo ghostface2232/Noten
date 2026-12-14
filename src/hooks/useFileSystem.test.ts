@@ -1927,6 +1927,26 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
   });
 
+  // A rename queued behind another started before docsRef caught up with it.
+  it("renames a note twice in a row from the title the first rename set", async () => {
+    let disk = "see [[Old]]";
+    readMock.mockImplementation(async () => disk);
+    writeMock.mockImplementation(async (path: string, content: string) => {
+      if (path === "/notes/linker.md") disk = content;
+    });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const target = makeDoc("target", { fileName: "Old", customName: true });
+    const linker = makeDoc("linker", { content: disk });
+    const { result } = renderFs({ docs: [elsewhere, target, linker], activeIndex: 0 });
+
+    await act(async () => {
+      await Promise.all([result.current.renameNote(1, "Mid"), result.current.renameNote(1, "Final")]);
+    });
+    writeMock.mockReset();
+
+    expect(disk).toBe("see [[Final]]");
+  });
+
   // The leaving note's save commits its new title to the store just before
   // the relink reads it; docsRef catches up only at the next render.
   it("reads the title the save just committed, not the last render's", async () => {
@@ -1957,8 +1977,11 @@ describe("useFileSystem — relinkRetitledNote", () => {
     const linker = makeDoc("linker", { content: "see [[Old]]" });
     const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
 
-    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
-    nowSpy.mockRestore();
+    try {
+      await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+    } finally {
+      nowSpy.mockRestore();
+    }
 
     expect(windowSyncModule.emitDocUpdated).toHaveBeenCalledWith("linker", "/notes/linker.md", "see [[New]]", 5000);
   });
@@ -1974,6 +1997,20 @@ describe("useFileSystem — relinkRetitledNote", () => {
     await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
 
     expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "hello [[New]]");
+  });
+
+  // Text typed in the note switched to, before the leaving note's save let
+  // the relink start, is in the editor but not yet in the store.
+  it("keeps text typed in the open note before the relink starts", async () => {
+    readMock.mockImplementation(async () => "Hello [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const open = makeDoc("open", { content: "Hello [[Old]]", isDirty: true });
+    const { result } = renderFs({ docs: [open, retitled], activeIndex: 0, state: makeState({ isDirty: true }) });
+    refs.editorContent = "Hello [[Old]] world";
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).toHaveBeenLastCalledWith("/notes/open.md", "Hello [[New]] world");
   });
 
   // Two rewrites at once each read the note before the other wrote it, and

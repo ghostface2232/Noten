@@ -1381,8 +1381,8 @@ export function useFileSystem(
       // stranded snapshot. Leave both disk and memory untouched.
       if (flushFailed.has(entry.id)) continue;
       const isActive = entry.id === activeDocId;
-      // The active doc's truth is the live editor (already folded into
-      // entry.content by getLiveDocsSnapshot). For background docs the just-
+      // The active doc's truth is the live editor, which callers fold into
+      // entry.content when it holds unsaved text. For background docs the just-
       // flushed save can be newer than entry.content (React hasn't committed
       // doSave's setDocs yet), so rewrite what is actually on disk. If the
       // body can't be read back, skip the doc — rewriting from the stale
@@ -1418,7 +1418,10 @@ export function useFileSystem(
     };
 
     const rewriteInBackground = async (rw: ProposedRewrite) => {
-      if (!libraryStore.getSnapshot().docs.some((entry) => entry.id === rw.docId)) return;
+      const stored = libraryStore.getSnapshot().docs.find((entry) => entry.id === rw.docId);
+      if (!stored) return;
+      // A pathless note may have been given a file during the awaits.
+      rw.filePath ||= stored.filePath || null;
       if (!rw.filePath) {
         // Memory-only doc — no disk to diverge from, safe to commit.
         committed.set(rw.docId, Date.now());
@@ -1532,8 +1535,26 @@ export function useFileSystem(
     return onLinkRewriteChain(() => renameNoteNowRef.current(targetId, newName));
   }, [onLinkRewriteChain]);
 
+  // The library as a queued rewrite starts on: the store, since a rewrite or
+  // rename just ahead of it on the chain committed there and docsRef catches
+  // up a render later, with the editor folded into the note it shows.
+  const getStoreDocsSnapshot = () => {
+    const { docs, activeNoteId } = libraryStore.getSnapshot();
+    const active = docs.find((entry) => entry.id === activeNoteId);
+    const shown = tiptapRef.current?.getEditor()?.storage?.documentContext?.noteId;
+    if (!active || !(state.isDirty || active.isDirty) || (shown && shown !== active.id)) {
+      return { docs: docs as NoteDoc[], activeDocId: activeNoteId };
+    }
+    const content = getCurrentMarkdown(tiptapRef);
+    const fileName = active.customName ? active.fileName : deriveTitle(content) || active.fileName;
+    return {
+      docs: docs.map((entry) => (entry === active ? { ...entry, content, fileName, isDirty: true } : entry)),
+      activeDocId: activeNoteId,
+    };
+  };
+
   const renameNoteNow = async (targetId: string, newName: string): Promise<RenameNoteResult> => {
-    const { docs: liveDocs, activeDocId } = getLiveDocsSnapshot();
+    const { docs: liveDocs, activeDocId } = getStoreDocsSnapshot();
     const doc = liveDocs.find((entry) => entry.id === targetId);
     if (!doc) return { renamed: false, linkRewriteSkipped: false };
 
@@ -1592,9 +1613,7 @@ export function useFileSystem(
     // The store, not docsRef: the flush just committed the title the save
     // derived, and docsRef catches up only at the next render, so a switch
     // made right after typing read the old title and skipped the relink.
-    const snapshot = libraryStore.getSnapshot();
-    const liveDocs = snapshot.docs as NoteDoc[];
-    const activeDocId = snapshot.activeNoteId;
+    const { docs: liveDocs, activeDocId } = getStoreDocsSnapshot();
     const doc = liveDocs.find((entry) => entry.id === docId);
     if (!doc || doc.customName) return;
     const oldKey = normalizeNoteTitle(titleAtOpen);
