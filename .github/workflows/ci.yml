@@ -1,10 +1,21 @@
 name: CI
 
+# Runs on pull requests only: every change reaches main through one, and a
+# second run on the merge commit re-tested the same tree. Rust lives in
+# rust.yml so a frontend-only change does not pay for a Rust build.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+  workflow_dispatch:
+
+# A new push to a pull request supersedes the run still testing the old head.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -28,54 +39,10 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      - name: Test
-        run: npm test
-
-  rust:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            .
-            src-tauri
-
-      - name: Install dependencies
-        run: npm ci
-
-      # src-tauri's generate_context! embeds the frontend dist at compile
-      # time, so the app crate cannot even build without a real dist/.
+      # rust.yml builds the frontend too, but only runs for Rust changes, so
+      # this is where a frontend change that breaks the production build fails.
       - name: Build frontend
         run: npm run build
 
-      # The bootstrapper embeds the NSIS installer via include_bytes!, and
-      # tauri_build copies bundle.resources (maintenance-helper.exe) at
-      # compile time; only the release workflow produces the real files, so
-      # compile against empty placeholders here. The real maintenance-helper
-      # is still built and tested by `cargo test --workspace` below.
-      - name: Create placeholder embedded binaries
-        shell: pwsh
-        run: |
-          New-Item -ItemType File -Path "bootstrapper\assets\nsis-payload.exe" -Force | Out-Null
-          New-Item -ItemType File -Path "src-tauri\resources\maintenance-helper.exe" -Force | Out-Null
-
-      - name: Test helper workspace
-        run: cargo test --workspace
-
-      - name: Test Tauri app
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Test
+        run: npm test
