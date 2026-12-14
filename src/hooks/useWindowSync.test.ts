@@ -43,6 +43,9 @@ import { readTextFile } from "@tauri-apps/plugin-fs";
 import { getKnownDiskContent, resetKnownDiskContent, setKnownDiskContent } from "../utils/conflictBackup";
 import type { NoteGroup } from "../utils/noteTypes";
 
+// What the stub editor (showing note "a") holds.
+let editorMarkdown = "";
+
 function makeDoc(id: string): NoteDoc {
   return {
     id,
@@ -78,7 +81,7 @@ function renderWindowSync(
   const onActiveDocChanged = vi.fn();
   const tiptapRef = {
     current: {
-      getEditor: () => ({ storage: { documentContext: { noteId: "a" } } }),
+      getEditor: () => ({ storage: { documentContext: { noteId: "a" } }, getMarkdown: () => editorMarkdown }),
       openDocument,
     } as unknown as TiptapEditorHandle,
   };
@@ -159,6 +162,52 @@ describe("useWindowSync — doc-renamed carries customName", () => {
       fileName: "Shopping list",
       customName: true,
     });
+  });
+});
+
+// A note this window holds unsaved refuses the peer's rewritten body, and its
+// next save wrote the old link back over the rename's rewrite.
+describe("useWindowSync — doc-renamed rewrites unsaved links", () => {
+  const rename = (linksRewrittenFrom?: string) => refs.handlers.get("doc-renamed")?.({
+    payload: {
+      sourceWindow: "window-b",
+      docId: "b",
+      oldFilePath: "/notes/b.md",
+      newFilePath: "/notes/b.md",
+      newFileName: "New",
+      customName: true,
+      linksRewrittenFrom,
+    },
+  });
+
+  it("rewrites the links in an unsaved note and leaves clean ones to the disk", async () => {
+    const { result, openDocument } = renderWindowSync(async () => true, [
+      { ...makeDoc("a"), content: "see [[Old]]", isDirty: true },
+      { ...makeDoc("b"), fileName: "Old" },
+      { ...makeDoc("c"), content: "see [[Old]]", isDirty: false },
+    ]);
+    await waitFor(() => expect(refs.handlers.has("doc-renamed")).toBe(true));
+    editorMarkdown = "see [[Old]] typed";
+    act(() => rename("Old"));
+    editorMarkdown = "";
+    // The shown note's unsaved text lives in the editor.
+    expect(openDocument).toHaveBeenCalledWith(expect.objectContaining({
+      noteId: "a", markdown: "see [[New]] typed", markEdited: true,
+    }));
+    const byId = (id: string) => result.current.docs.find((doc) => doc.id === id);
+    expect(byId("a")).toMatchObject({ content: "see [[New]]", isDirty: true });
+    expect(byId("c")?.content).toBe("see [[Old]]");
+    expect(byId("b")?.fileName).toBe("New");
+  });
+
+  it("leaves links alone when the sender did not rewrite them", async () => {
+    const { result } = renderWindowSync(async () => true, [
+      { ...makeDoc("a"), content: "see [[Old]]", isDirty: true },
+      { ...makeDoc("b"), fileName: "Old" },
+    ]);
+    await waitFor(() => expect(refs.handlers.has("doc-renamed")).toBe(true));
+    act(() => rename(undefined));
+    expect(result.current.docs.find((doc) => doc.id === "a")?.content).toBe("see [[Old]]");
   });
 });
 

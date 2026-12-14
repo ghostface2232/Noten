@@ -26,7 +26,7 @@ import { getDefaultDocumentTitle } from "../utils/documentTitle";
 import { normalizeNoteTitle } from "../utils/noteText";
 import { rewriteWikiLinks } from "../utils/noteRefs";
 import { duplicateNoteAssets } from "../utils/imageAssetUtils";
-import { emitDocCreated, emitDocDeleted, emitDocRenamed, emitGroupsDelta, emitNoteColorUpdated, emitNotePinnedUpdated, emitTrashUpdated } from "./useWindowSync";
+import { emitDocCreated, emitDocDeleted, emitDocRenamed, emitDocUpdated, emitGroupsDelta, emitNoteColorUpdated, emitNotePinnedUpdated, emitTrashUpdated } from "./useWindowSync";
 import { diffGroupsDelta, type GroupsDelta } from "../utils/groupsDelta";
 import type { NoteColorId } from "../utils/noteColors";
 import { markOwnWrite } from "./ownWriteTracker";
@@ -1513,7 +1513,12 @@ export function useFileSystem(
       // not by preferring the in-memory peer copy over what was just written.
       return { ...entry, content: rw.updated, updatedAt: now };
     }), activeId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
-    emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true);
+    // Clean peers take each rewritten body as they take a save; unsaved ones
+    // rewrite their own copy from linksRewrittenFrom.
+    for (const rw of proposed) {
+      if (committed.has(rw.docId) && rw.filePath) emitDocUpdated(rw.docId, rw.filePath, rw.updated, now);
+    }
+    emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true, oldTitleIsAmbiguous ? undefined : oldName);
     return { renamed: true, linkRewriteSkipped: oldTitleIsAmbiguous };
   }, [captureAndQueueSaveRef, flushDocSaveRef, getLiveDocsSnapshot, notesSortOrder, setActiveIndex, setDocs, state, tiptapRef]);
 

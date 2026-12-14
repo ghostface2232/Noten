@@ -167,6 +167,7 @@ vi.mock("./useWindowSync", () => ({
   emitDocCreated: vi.fn(),
   emitDocDeleted: vi.fn(),
   emitDocRenamed: vi.fn(),
+  emitDocUpdated: vi.fn(),
   emitGroupsDelta: vi.fn(),
   emitNoteColorUpdated: vi.fn(),
   emitNotePinnedUpdated: vi.fn(),
@@ -1886,6 +1887,10 @@ describe("useFileSystem — renameNote rewrites the links backlinks count", () =
     await act(async () => { await result.current.renameNote(1, "New"); });
 
     expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "[[New]] and `[[Old]]`");
+    // Peers take the rewritten body as they take a save.
+    expect(windowSyncModule.emitDocUpdated).toHaveBeenCalledWith(
+      "linker", "/notes/linker.md", "[[New]] and `[[Old]]`", expect.any(Number),
+    );
   });
 });
 
@@ -2256,7 +2261,7 @@ describe("useFileSystem — renameNote partial-failure", () => {
     });
 
     expect(emitDocRenamedMock).toHaveBeenCalledWith(
-      "target", "/notes/target.md", "/notes/target.md", "Named", true,
+      "target", "/notes/target.md", "/notes/target.md", "Named", true, "Old",
     );
   });
 

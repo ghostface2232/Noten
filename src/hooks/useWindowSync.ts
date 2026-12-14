@@ -6,6 +6,7 @@ import { sortNotes, type NoteDoc, type NoteGroup, type TrashedNote } from "./use
 import type { TiptapEditorHandle } from "../components/TiptapEditor";
 import { syncGroupsSnapshotFromDisk, getNotesDir } from "./useNotesLoader";
 import { deriveTitle } from "../utils/noteText";
+import { rewriteWikiLinks } from "../utils/noteRefs";
 import type { LibrarySnapshot, LibraryUpdater } from "../utils/libraryStore";
 import type { Locale, NotesSortOrder } from "./useSettings";
 import type { NoteColorId } from "../utils/noteColors";
@@ -42,6 +43,12 @@ interface DocRenamedPayload {
    *  `customName` and delete permanently, so a receiver without it would
    *  prune a just-named empty note. */
   customName: boolean;
+  /**
+   * The title whose links the sender rewrote, when it rewrote them. A note
+   * this window holds unsaved is rewritten here too, or its next save would
+   * write the old link back over the sender's rewrite.
+   */
+  linksRewrittenFrom?: string;
 }
 
 interface DocDeletedPayload {
@@ -167,9 +174,10 @@ export function emitDocRenamed(
   newFilePath: string,
   newFileName: string,
   customName: boolean,
+  linksRewrittenFrom?: string,
 ) {
   emit("doc-renamed", {
-    sourceWindow: WINDOW_LABEL, docId, oldFilePath, newFilePath, newFileName, customName,
+    sourceWindow: WINDOW_LABEL, docId, oldFilePath, newFilePath, newFileName, customName, linksRewrittenFrom,
   } satisfies DocRenamedPayload).catch(() => {});
 }
 
@@ -352,22 +360,51 @@ export function useWindowSync(
       }),
 
       listen<DocRenamedPayload>("doc-renamed", (event) => {
-        const { sourceWindow, docId, newFilePath, newFileName, customName } = event.payload;
+        const { sourceWindow, docId, newFilePath, newFileName, customName, linksRewrittenFrom } = event.payload;
         if (sourceWindow === WINDOW_LABEL) return;
 
-        commitRemote((current) => {
+        // Clean notes take the rewritten bodies from disk (doc-updated or the
+        // watcher). An unsaved one refuses those, so its links are rewritten
+        // in place and its next save carries them.
+        const rewrite = linksRewrittenFrom
+          ? (markdown: string) => rewriteWikiLinks(markdown, linksRewrittenFrom, newFileName)
+          : null;
+        const committed = commitRemote((current) => {
           const idx = current.docs.findIndex((d) => d.id === docId);
-          if (idx < 0) return null;
-          const docs = [...current.docs];
+          if (idx < 0 && !rewrite) return null;
+          const docs = current.docs.map((doc) => {
+            if (!rewrite || !doc.isDirty || doc.id === docId) return doc;
+            const content = rewrite(doc.content);
+            return content === doc.content ? doc : { ...doc, content };
+          });
           // OR, not assign: customName only ever turns on (keepManualTitle).
-          docs[idx] = {
-            ...docs[idx],
-            filePath: newFilePath,
-            fileName: newFileName,
-            customName: customName || docs[idx].customName || undefined,
-          };
+          if (idx >= 0) {
+            docs[idx] = {
+              ...docs[idx],
+              filePath: newFilePath,
+              fileName: newFileName,
+              customName: customName || docs[idx].customName || undefined,
+            };
+          }
           return { docs };
         });
+        // The editor holds the shown note's unsaved text, newer than the store.
+        const shownId = getRoutedActiveDocId();
+        const shown = committed?.docs.find((doc) => doc.id === shownId);
+        const editor = tiptapRef.current?.getEditor?.();
+        if (rewrite && shown?.isDirty && shown.id !== docId && editor) {
+          const markdown = editor.getMarkdown();
+          const rewritten = rewrite(markdown);
+          if (rewritten !== markdown) {
+            tiptapRef.current?.openDocument?.({
+              noteId: shown.id,
+              filePath: shown.filePath,
+              markdown: rewritten,
+              reason: "window-sync",
+              markEdited: true,
+            });
+          }
+        }
       }),
 
       listen<DocDeletedPayload>("doc-deleted", (event) => {
