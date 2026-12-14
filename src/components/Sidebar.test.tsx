@@ -395,3 +395,35 @@ describe("Sidebar group deletion", () => {
     expect(props.onDeleteNotes).not.toHaveBeenCalled();
   });
 });
+
+describe("Sidebar group rename in flat-list mode", () => {
+  afterEach(cleanup);
+
+  // With a colour filter on, New group created a group whose name field is
+  // never rendered. The rename state it opened made the sidebar ignore every
+  // key, so Delete, F2 and Ctrl+D stopped working.
+  it("keeps sidebar shortcuts working after a group is created under a colour filter", () => {
+    const base = { ...makeProps(docs), colorFilter: "red" as const };
+    const coloured = docs.map((d) => ({ ...d, color: "red" as const }));
+    const props = { ...base, docs: coloured };
+    const { rerender } = render(
+      <FluentProvider theme={webLightTheme}>
+        <Sidebar {...props} />
+      </FluentProvider>,
+    );
+    const withGroup = {
+      ...props,
+      groups: [{ id: "g1", name: "New group", noteIds: [], collapsed: false, createdAt: 1 }],
+      pendingRenameGroupId: "g1",
+    };
+    rerender(
+      <FluentProvider theme={webLightTheme}>
+        <Sidebar {...withGroup} />
+      </FluentProvider>,
+    );
+
+    activateNoteRow(0);
+    expect(press({ key: "Delete" })).toBe(true);
+    expect(props.onDeleteNote).toHaveBeenCalled();
+  });
+});

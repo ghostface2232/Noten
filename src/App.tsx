@@ -1942,6 +1942,9 @@ function App() {
                 <Tooltip content={t("sidebar.newGroup", locale)} relationship="label" positioning="below" appearance={isDarkMode ? "inverted" : undefined}>
                   <Button
                     appearance="subtle"
+                    // A search or colour filter shows a flat list with no group
+                    // rows, so a new group would appear nowhere.
+                    disabled={sidebarSearchQuery !== "" || settings.colorFilter != null}
                     icon={<span style={{ display: "flex", marginTop: "-1px" }}><FolderAddRegular /></span>}
                     className={mergeClasses(
                       styles.sidebarNewGroupBtn,

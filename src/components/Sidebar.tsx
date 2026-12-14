@@ -519,6 +519,9 @@ export const Sidebar = memo(function Sidebar({
     if (!pendingRenameGroupId) return;
     const group = groups.find((g) => g.id === pendingRenameGroupId);
     if (group) {
+      // The root pane is inert while All Notes is open; its name field could
+      // not take focus there.
+      setInAllNotes(false);
       setEditingGroupId(group.id);
       setEditingGroupValue(group.name);
       onPendingRenameGroupIdClear();
@@ -696,6 +699,7 @@ export const Sidebar = memo(function Sidebar({
     const defaultName = i("sidebar.newGroup");
     const newId = onCreateGroup(defaultName);
     if (newId) {
+      setInAllNotes(false);
       setEditingGroupId(newId);
       setEditingGroupValue(defaultName);
     }
@@ -991,6 +995,12 @@ export const Sidebar = memo(function Sidebar({
 
   const isSearching = !!debouncedQuery;
   const flatListMode = isSearching || colorFilterActive;
+
+  // Flat-list mode renders no group rows, so a group rename begun there has no
+  // name field to end it, and the sidebar ignores every key while one is open.
+  useEffect(() => {
+    if (flatListMode && editingGroupId !== null) setEditingGroupId(null);
+  }, [flatListMode, editingGroupId]);
 
   type RenderItem =
     { kind: "note"; doc: NoteDoc; originalIndex: number; indented: boolean; matchType?: MatchType; snippet?: SearchSnippet | null }
