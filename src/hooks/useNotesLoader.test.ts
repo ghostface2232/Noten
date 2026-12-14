@@ -2223,7 +2223,10 @@ describe("purgeExpiredTrash — unsafe id defense-in-depth", () => {
     const bodyPath = "/test-appdata/notes/.trash/locked.md";
     const metaPath = "/test-appdata/notes/.meta/locked.json";
     refs.fs!.seedTextFile(bodyPath, "body");
-    refs.fs!.seedTextFile(metaPath, "{}");
+    // A real tombstone: the purge reads it before touching any file.
+    refs.fs!.seedTextFile(metaPath, JSON.stringify({
+      version: 2, id: "locked", fileName: "locked", createdAt: 1, updatedAt: 1, groupId: null, trashedAt: 1,
+    }));
     const innerRemove = refs.fs!.remove.bind(refs.fs!);
     const removeSpy = vi.spyOn(refs.fs!, "remove").mockImplementation(async (p, o) => {
       if (p === bodyPath) throw new Error("os error 32");
