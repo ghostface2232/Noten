@@ -24,7 +24,7 @@ Download `noten-setup.exe` from [GitHub Releases](https://github.com/ghostface22
 - **Local-first autosave** - Notes stay on disk and save automatically; choose the app directory or a local/cloud-synced folder
 - **Command palette** - `Ctrl+P` jumps to any note by fuzzy title match, including Korean initial consonants (`ㅎㅇㄹ` finds 회의록), or creates a new note; `Ctrl+Shift+P` (or `>`) runs app commands
 - **Slash commands** - Type `/` to insert headings, lists, code blocks, images, tables, Mermaid diagrams, and more
-- **Wiki links** - Type `[[` to link or create notes; links keep following notes when they are renamed, and when an untitled note's first line changes (updated once you leave the note)
+- **Wiki links** - Type `[[` to link or create notes; links keep following notes when they are renamed, and when the first line of a note without a manual name changes its title (updated once you leave the note)
 - **Backlinks** - The Backlinks tab in the right-hand panel lists every note with a wiki link to the current one, showing the line where each link appears
 - **Inline tags** - Type `#tag` in a note and click it to filter the sidebar; search by tag with `#` in the command palette, or filter by `#project` to include nested tags like `#project/alpha`
 - **Anchor links** - Link to a heading in the same note with `[text](#heading-slug)`; typing `#` in the link editor suggests headings, additional `#` characters filter by heading depth, clicking jumps to the target, and a broken target shows a notice

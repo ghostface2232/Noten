@@ -122,7 +122,7 @@ const WINDOW_LABEL = getCurrentWindow().label;
 
 // Newest body revision this window has seen on the doc-updated channel, per
 // doc: our own persisted saves plus every peer body we accepted. A doc's own
-// `updatedAt` cannot serve as this clock — renames and pin/color writes bump it
+// `updatedAt` cannot serve as this clock — a rename bumps it
 // without touching the body, which is exactly why applying a remote body keeps
 // max(updatedAt) instead of the event's value. Without a body-specific clock,
 // a doc-updated that lost the race (two peers saving the same note, or an

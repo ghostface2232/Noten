@@ -1574,12 +1574,15 @@ function App() {
     if (state.isDirty && openedTitleRef.current?.id === activeNoteId) openedTitleRef.current.edited = true;
   }, [state.isDirty, activeNoteId]);
   useEffect(() => {
+    // A reload or folder change owns the library until it settles.
+    if (isLoading) {
+      openedTitleRef.current = null;
+      return;
+    }
     const opened = openedTitleRef.current;
     if (opened && opened.id === activeNoteId) return;
     if (opened?.edited) void relinkRetitledNote(opened.id, opened.title);
-    openedTitleRef.current = activeDoc && !isLoading
-      ? { id: activeDoc.id, title: activeDoc.fileName, edited: false }
-      : null;
+    openedTitleRef.current = activeDoc ? { id: activeDoc.id, title: activeDoc.fileName, edited: false } : null;
   }, [activeNoteId, isLoading, relinkRetitledNote]);
   const handleCreateNoteFromPalette = useCallback((title: string) => {
     const from = docsRef.current[activeIndexRef.current]?.id ?? null;
