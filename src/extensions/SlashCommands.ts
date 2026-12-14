@@ -9,6 +9,7 @@ import {
 } from "../components/SlashCommand";
 import { pickAndInsertImage } from "./ImageDrop";
 import { insertMermaidCodeBlock } from "./mermaidCommands";
+import { inTableCell } from "./NotenTable";
 import { t, type I18nKey } from "../i18n";
 import type { Locale } from "../hooks/useSettings";
 
@@ -171,17 +172,18 @@ const SLASH_DEFS: SlashItemDef[] = [
   { titleKey: "slash.mermaid", descKey: "slash.mermaid.desc", searchTerms: ["mermaid", "diagram", "flowchart", "chart", "graph", "다이어그램", "도표"], icon: "Flowchart",
     command: ({ editor, range }) => { editor.chain().focus().deleteRange(range).run(); insertMermaidCodeBlock(editor); } },
   { titleKey: "slash.hr", descKey: "slash.hr.desc", searchTerms: ["hr", "divider", "horizontal", "rule", "separator", "line", "구분", "구분선"], icon: "LineHorizontal1",
-    command: ({ editor, range }) => { editor.chain().focus().deleteRange(range).setHorizontalRule().run(); } },
+    command: ({ editor, range }) => {
+      const chain = editor.chain().focus().deleteRange(range);
+      if (!inTableCell(editor.state.selection)) chain.setHorizontalRule();
+      chain.run();
+    } },
   { titleKey: "slash.image", descKey: "slash.image.desc", searchTerms: ["image", "img", "picture", "photo", "사진", "이미지", "그림"], icon: "ImageAdd",
     command: ({ editor, range }) => { editor.chain().focus().deleteRange(range).run(); pickAndInsertImage(editor); } },
   { titleKey: "slash.table", descKey: "slash.table.desc", searchTerms: ["table", "grid", "spreadsheet", "표", "테이블", "도표"], icon: "Table",
     command: ({ editor, range }) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        .run();
+      const chain = editor.chain().focus().deleteRange(range);
+      if (!inTableCell(editor.state.selection)) chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true });
+      chain.run();
     } },
 ];
 

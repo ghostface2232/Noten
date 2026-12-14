@@ -8,8 +8,6 @@ import Placeholder from "@tiptap/extension-placeholder";
 import Typography from "@tiptap/extension-typography";
 import TaskItem from "@tiptap/extension-task-item";
 import { TableRow } from "@tiptap/extension-table-row";
-import { TableCell } from "@tiptap/extension-table-cell";
-import { TableHeader } from "@tiptap/extension-table-header";
 import { common, createLowlight } from "lowlight";
 import { Markdown } from "@tiptap/markdown";
 import { createFastMarked } from "./fastMarkdownLexer";
@@ -17,7 +15,7 @@ import MermaidCodeBlock from "./MermaidCodeBlock";
 import CodeSpanFence, { NotenStarterKit } from "./CodeSpanFence";
 import WikiLink from "./WikiLink";
 import { NotenImage } from "./NotenImage";
-import { NotenTable } from "./NotenTable";
+import { NotenTable, NotenTableCell, NotenTableHeader } from "./NotenTable";
 import NotenTaskList from "./NotenTaskList";
 import { normalizeFragmentHref } from "../utils/headingSlug";
 import { isSafeLinkHref } from "../utils/linkHref";
@@ -65,8 +63,8 @@ function createMarkdownEditor(content: string): Editor {
         lastColumnResizable: false,
       }),
       TableRow,
-      TableCell,
-      TableHeader,
+      NotenTableCell,
+      NotenTableHeader,
       WikiLink,
     ],
     content,

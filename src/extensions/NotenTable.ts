@@ -1,5 +1,9 @@
 import type { MarkdownRendererHelpers } from "@tiptap/core";
+import { Plugin, PluginKey, type Selection } from "@tiptap/pm/state";
+import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Table, renderTableToMarkdown } from "@tiptap/extension-table";
+import { TableCell } from "@tiptap/extension-table-cell";
+import { TableHeader } from "@tiptap/extension-table-header";
 
 // Older serializers wrote an empty table cell as a literal `&nbsp;`. Table's
 // parseMarkdown feeds cell tokens straight to parseInline, bypassing the
@@ -85,4 +89,81 @@ export const NotenTable = Table.extend({
   // renderTableToMarkdown renders cell content only through renderChildren, so
   // wrapping it escapes each cell's Markdown before the row is assembled.
   renderMarkdown: (node, h) => renderTableToMarkdown(node, withEscapedCellPipes(h)),
+
+  addProseMirrorPlugins() {
+    return [
+      ...(this.parent?.() ?? []),
+      new Plugin({
+        key: new PluginKey("notenTableCellPaste"),
+        props: {
+          transformPasted: (slice, view) => (inTableCell(view.state.selection) ? flattenForCell(slice) : slice),
+        },
+      }),
+    ];
+  },
 });
+
+/**
+ * Turns pasted or dropped content into what a cell holds: each textblock
+ * becomes a paragraph and images stay, everything else is unwrapped. Without
+ * this, a list or quote pasted into a cell did not fit, and ProseMirror made
+ * room by closing the table around it, splitting the table in two.
+ */
+function flattenForCell(slice: Slice): Slice {
+  let fits = true;
+  slice.content.forEach((node) => {
+    if (node.type.name !== "paragraph" && node.type.name !== "image") fits = false;
+  });
+  if (fits) return slice;
+
+  const blocks: ProseMirrorNode[] = [];
+  slice.content.descendants((node) => {
+    if (node.type.name === "image") {
+      blocks.push(node);
+      return false;
+    }
+    if (!node.isTextblock) return true;
+    const { paragraph } = node.type.schema.nodes;
+    if (node.type.spec.code) {
+      // Code keeps its characters, one paragraph per line, since a paragraph
+      // does not draw a newline.
+      for (const line of node.textContent.split("\n")) {
+        blocks.push(paragraph.create(null, line ? node.type.schema.text(line) : null));
+      }
+    } else {
+      blocks.push(paragraph.create(null, node.content));
+    }
+    return false;
+  });
+  if (blocks.length === 0) return Slice.empty;
+  const fragment = Fragment.fromArray(blocks);
+  const open = (node: ProseMirrorNode | null) => (node?.type.name === "paragraph" ? 1 : 0);
+  return new Slice(fragment, open(fragment.firstChild), open(fragment.lastChild));
+}
+
+// A GFM cell is one line of inline content: the serializer joins a cell's
+// blocks with <br> and the parser reads each cell back as one paragraph. The
+// stock cells take `block+`, so a list, quote, heading or code block made in a
+// cell (toolbar, slash menu, input rule, paste) was flattened to text on save,
+// and a nested table's text was dropped. Holding cells to what a line can
+// carry makes those commands fail in a cell instead. A block image stays
+// allowed: it saves as inline <img> and reloads as an inline image, and
+// refusing it would make inserting an image split the table.
+const CELL_CONTENT = "(paragraph | image)+";
+export const NotenTableCell = TableCell.extend({ content: CELL_CONTENT });
+export const NotenTableHeader = TableHeader.extend({ content: CELL_CONTENT });
+
+/**
+ * Whether the selection starts inside a table cell; a CellSelection (what
+ * prosemirror-tables makes of a selected table) starts in its first cell.
+ * Commands that insert a block a cell cannot hold check this: ProseMirror
+ * would fit the block in by closing the table, splitting it in two.
+ */
+export function inTableCell(selection: Selection): boolean {
+  const { $from } = selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const role = $from.node(depth).type.spec.tableRole;
+    if (role === "cell" || role === "header_cell") return true;
+  }
+  return false;
+}

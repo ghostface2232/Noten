@@ -40,6 +40,7 @@ import {
 } from "@fluentui/react-icons";
 import { pickAndInsertImage } from "../extensions/ImageDrop";
 import { insertMermaidCodeBlock } from "../extensions/mermaidCommands";
+import { inTableCell } from "../extensions/NotenTable";
 import {
   ORDERED_LIST_STYLES,
   selectedOrderedListStyle,
@@ -265,11 +266,13 @@ function TableGridPicker({ editor, locale, onPick }: TablePickerProps) {
     : t("table.gridPlaceholder", locale);
 
   const insert = (r: number, c: number) => {
-    editor
-      .chain()
-      .focus()
-      .insertTable({ rows: r, cols: c, withHeaderRow: true })
-      .run();
+    if (!inTableCell(editor.state.selection)) {
+      editor
+        .chain()
+        .focus()
+        .insertTable({ rows: r, cols: c, withHeaderRow: true })
+        .run();
+    }
     onPick();
   };
 
@@ -680,7 +683,7 @@ function EditorToolbarImpl({
                 () => editor?.chain().focus().toggleBlockquote().run(),
                 state.blockquote)}
               {tb(i("tool.hr"), <LineHorizontal1Regular />,
-                () => editor?.chain().focus().setHorizontalRule().run(),
+                () => { if (editor && !inTableCell(editor.state.selection)) editor.chain().focus().setHorizontalRule().run(); },
                 false)}
               {tb(i("tool.codeBlock"), <CodeBlockRegular />,
                 () => editor?.chain().focus().toggleCodeBlock().run(),
