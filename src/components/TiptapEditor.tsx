@@ -893,8 +893,19 @@ const TiptapEditorBase = forwardRef<TiptapEditorHandle, TiptapEditorProps>(
         const parsed = editor.markdown.parse(markdown);
         const doc = editor.schema.nodeFromJSON(parsed);
 
+        // Only the range that differs is replaced: replacing the whole document
+        // moved the caret of someone typing in the note to its end.
+        const current = editor.state.doc.content;
+        const start = current.findDiffStart(doc.content);
+        if (start === null) return true;
+        let { a: endA, b: endB } = current.findDiffEnd(doc.content)!;
+        const overlap = start - Math.min(endA, endB);
+        if (overlap > 0) {
+          endA += overlap;
+          endB += overlap;
+        }
         const replaceTr = closeHistory(editor.state.tr);
-        replaceTr.replaceWith(0, editor.state.doc.content.size, doc.content);
+        replaceTr.replace(start, endA, doc.slice(start, endB));
         replaceTr.setMeta("preventUpdate", true);
         replaceTr.setMeta("addToHistory", addToHistory);
         editor.view.dispatch(replaceTr);

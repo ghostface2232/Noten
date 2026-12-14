@@ -196,6 +196,26 @@ describe("TiptapEditor: Markdown it has no model for", () => {
 // Notes that do not end in a paragraph, where TrailingNode has something to add.
 const TAILS = ["# heading", "para\n\n- item", "para\n\n```\ncode\n```", "para\n\n> quote", "| a |\n|---|\n| 1 |", "para\n\n- [ ] task"];
 
+describe("TiptapEditor: the open note changed underneath", () => {
+  // A link rewrite or a peer's body replaced the whole document, which moved
+  // the caret of someone typing in that note to its end.
+  it("keeps the caret where it was when only a later line changes", async () => {
+    const { editor, handle, open } = mountEditor();
+    await open("n", "first line\n\nsee [[Old]]");
+    await act(async () => {
+      const e = editor();
+      e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, 4)));
+    });
+
+    await act(async () => {
+      handle().openDocument({ noteId: "n", filePath: "/notes/n.md", markdown: "first line\n\nsee [[New]]", reason: "file-watch" });
+    });
+
+    expect(editor().getMarkdown()).toContain("[[New]]");
+    expect(editor().state.selection.from).toBe(4);
+  });
+});
+
 describe("TiptapEditor: opening a note is not an edit", () => {
   it.each(TAILS)("does not report %j edited when it opens", async (markdown) => {
     const { editor, onDirtyChange, open } = mountEditor();
