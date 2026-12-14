@@ -235,6 +235,7 @@ export interface FileSystemActions {
   exportNote: (index: number) => Promise<void>;
   /** Resolves with whether wiki-link rewriting was skipped, so the caller can say so. */
   renameNote: (index: number, newName: string) => Promise<RenameNoteResult>;
+  relinkRetitledNote: (docId: string, titleAtOpen: string) => Promise<void>;
   toggleNotePinned: (index: number) => void;
   setNotesPinned: (noteIds: string[], pinned: boolean) => void;
   setNoteColor: (index: number, color: NoteColorId | null) => void;
@@ -1329,28 +1330,21 @@ export function useFileSystem(
     await writeTextFile(selected, content);
   }, [activeIndex, docs, locale, tiptapRef]);
 
-  const renameNote = useCallback(async (index: number, newName: string): Promise<RenameNoteResult> => {
-    const { docs: liveDocs, activeDocId } = getLiveDocsSnapshot();
-    const doc = liveDocs[index];
-    if (!doc) return { renamed: false, linkRewriteSkipped: false };
-
-    const trimmed = newName.trim();
-    if (!trimmed || trimmed === doc.fileName) return { renamed: false, linkRewriteSkipped: false };
-
-    const oldName = doc.fileName;
-    // `[[OldTitle]]` identifies its target by title alone, so when two notes
-    // share the old title there is no way to tell which one any given link
-    // meant. Rewriting them all would silently re-point links that belonged to
-    // the OTHER note, so the rename proceeds but the bodies are left untouched
-    // and the caller surfaces a notice. Wrong links beat corrupted ones.
-    const oldTitleKey = normalizeNoteTitle(oldName);
-    const oldTitleIsAmbiguous = oldTitleKey !== ""
-      && liveDocs.filter((entry) => normalizeNoteTitle(entry.fileName) === oldTitleKey).length > 1;
-
+  // Rewrites every link to `targetId` from `oldName` to `newName` in the other
+  // notes, on disk and in the editor, and broadcasts each body that landed.
+  // Returns the rewritten bodies by note id; committing them to the store is
+  // the caller's, so it lands in the same commit as the title.
+  const rewriteLinksToNote = useCallback(async (
+    targetId: string,
+    oldName: string,
+    newName: string,
+    liveDocs: NoteDoc[],
+    activeDocId: string | null,
+    now: number,
+  ): Promise<Map<string, string>> => {
     // Links are found and read as backlinks read them, so what the panel
     // counts is what gets rewritten, and `[[Old]]` in code is left alone.
-    const rewriteLinks = (markdown: string) => rewriteWikiLinks(markdown, oldName, trimmed);
-    const now = Date.now();
+    const rewriteLinks = (markdown: string) => rewriteWikiLinks(markdown, oldName, newName);
 
     // Settle the autosave machine for every doc we may rewrite BEFORE touching
     // disk: an in-flight or stranded doSave landing after the rewrite would
@@ -1358,8 +1352,8 @@ export function useFileSystem(
     // body (isDirty false), silently splitting memory from disk. For the
     // active doc, captureAndQueueSave also disarms the debounce timer so it
     // can't fire mid-rename with the pre-rewrite editor content.
-    const candidates = oldTitleIsAmbiguous ? [] : liveDocs.filter(
-      (entry) => entry.id !== doc.id && entry.content.includes("[["),
+    const candidates = liveDocs.filter(
+      (entry) => entry.id !== targetId && entry.content.includes("[["),
     );
     // Compared after the awaits below, to tell whether the user typed meanwhile.
     const editorAtStart = candidates.some((entry) => entry.id === activeDocId)
@@ -1493,7 +1487,39 @@ export function useFileSystem(
       if (matchesDisk) state.setIsDirty(false);
     }
 
-    const proposedById = new Map(proposed.map((rw) => [rw.docId, rw]));
+    const rewritten = new Map<string, string>();
+    for (const rw of proposed) {
+      if (!committed.has(rw.docId)) continue;
+      rewritten.set(rw.docId, rw.updated);
+      // Clean peers take each rewritten body as they take a save.
+      if (rw.filePath) emitDocUpdated(rw.docId, rw.filePath, rw.updated, now);
+    }
+    return rewritten;
+  }, [captureAndQueueSaveRef, flushDocSaveRef, state, tiptapRef]);
+
+  const renameNote = useCallback(async (index: number, newName: string): Promise<RenameNoteResult> => {
+    const { docs: liveDocs, activeDocId } = getLiveDocsSnapshot();
+    const doc = liveDocs[index];
+    if (!doc) return { renamed: false, linkRewriteSkipped: false };
+
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === doc.fileName) return { renamed: false, linkRewriteSkipped: false };
+
+    const oldName = doc.fileName;
+    // `[[OldTitle]]` identifies its target by title alone, so when two notes
+    // share the old title there is no way to tell which one any given link
+    // meant. Rewriting them all would silently re-point links that belonged to
+    // the OTHER note, so the rename proceeds but the bodies are left untouched
+    // and the caller surfaces a notice. Wrong links beat corrupted ones.
+    const oldTitleKey = normalizeNoteTitle(oldName);
+    const oldTitleIsAmbiguous = oldTitleKey !== ""
+      && liveDocs.filter((entry) => normalizeNoteTitle(entry.fileName) === oldTitleKey).length > 1;
+
+    const now = Date.now();
+    const rewritten = oldTitleIsAmbiguous
+      ? new Map<string, string>()
+      : await rewriteLinksToNote(doc.id, oldName, trimmed, liveDocs, activeDocId, now);
+
 
     markNoteTitleChanged(doc.id);
     // Renaming a note does not open it. Passing the renamed id here made it the
@@ -1505,22 +1531,43 @@ export function useFileSystem(
       if (entry.id === doc.id) {
         return { ...entry, fileName: trimmed, updatedAt: now, customName: true };
       }
-      const rw = proposedById.get(entry.id);
-      if (!rw || !committed.has(entry.id)) return entry;
+      const updated = rewritten.get(entry.id);
+      if (updated === undefined) return entry;
       // `committed` means the rewritten body is already on disk, so adopting
       // it here keeps memory == disk even if a peer body landed mid-rename;
       // that conflict is resolved at the disk level (LWW + .conflicts backup),
       // not by preferring the in-memory peer copy over what was just written.
-      return { ...entry, content: rw.updated, updatedAt: now };
+      return { ...entry, content: updated, updatedAt: now };
     }), activeId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
-    // Clean peers take each rewritten body as they take a save; unsaved ones
-    // rewrite their own copy from linksRewrittenFrom.
-    for (const rw of proposed) {
-      if (committed.has(rw.docId) && rw.filePath) emitDocUpdated(rw.docId, rw.filePath, rw.updated, now);
-    }
+    // Peers rewrite the notes they hold unsaved from linksRewrittenFrom.
     emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true, oldTitleIsAmbiguous ? undefined : oldName);
     return { renamed: true, linkRewriteSkipped: oldTitleIsAmbiguous };
-  }, [captureAndQueueSaveRef, flushDocSaveRef, getLiveDocsSnapshot, notesSortOrder, setActiveIndex, setDocs, state, tiptapRef]);
+  }, [getLiveDocsSnapshot, notesSortOrder, rewriteLinksToNote, setActiveIndex, setDocs]);
+
+  // An auto-title follows the first line, so editing it changed the title and
+  // broke every [[link]] to the note. Called once the note is left, with the
+  // title it had when opened, so the titles passed through while typing never
+  // touch other notes. A title another note already holds is left alone, as
+  // links to it could then mean either note.
+  const relinkRetitledNote = useCallback(async (docId: string, titleAtOpen: string): Promise<void> => {
+    if (await flushDocSaveRef?.current?.(docId) === false) return;
+    const { docs: liveDocs, activeDocId } = getLiveDocsSnapshot();
+    const doc = liveDocs.find((entry) => entry.id === docId);
+    if (!doc || doc.customName) return;
+    const oldKey = normalizeNoteTitle(titleAtOpen);
+    const newKey = normalizeNoteTitle(doc.fileName);
+    if (!oldKey || !newKey || oldKey === newKey) return;
+    if (liveDocs.some((entry) => entry.id !== docId && [oldKey, newKey].includes(normalizeNoteTitle(entry.fileName)))) return;
+
+    const now = Date.now();
+    const rewritten = await rewriteLinksToNote(docId, titleAtOpen, doc.fileName, liveDocs, activeDocId, now);
+    if (rewritten.size === 0) return;
+    sortAndPersistDocs((prev) => prev.map((entry) => {
+      const updated = rewritten.get(entry.id);
+      return updated === undefined ? entry : { ...entry, content: updated, updatedAt: now };
+    }), libraryStore.getSnapshot().activeNoteId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
+    emitDocRenamed(doc.id, doc.filePath, doc.filePath, doc.fileName, false, titleAtOpen);
+  }, [flushDocSaveRef, getLiveDocsSnapshot, locale, notesSortOrder, rewriteLinksToNote, setActiveIndex, setDocs]);
 
   const toggleNotePinned = useCallback((index: number) => {
     const doc = docsRef.current[index];
@@ -1937,5 +1984,5 @@ export function useFileSystem(
     void saveManifest(docsRef.current, docsRef.current[activeIndexRef.current]?.id ?? null, groupsRef.current).catch(() => {});
   }, [setTrashedNotes]);
 
-  return { importFile, importFiles, saveFile, saveFileAs, newNote, createNoteWithTitle, switchDocument, deleteNote, deleteNotes, duplicateNote, exportNote, renameNote, toggleNotePinned, setNotesPinned, setNoteColor, setNotesColor, restoreNote, permanentlyDeleteNote, emptyTrash };
+  return { importFile, importFiles, saveFile, saveFileAs, newNote, createNoteWithTitle, switchDocument, deleteNote, deleteNotes, duplicateNote, exportNote, renameNote, relinkRetitledNote, toggleNotePinned, setNotesPinned, setNoteColor, setNotesColor, restoreNote, permanentlyDeleteNote, emptyTrash };
 }

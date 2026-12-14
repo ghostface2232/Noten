@@ -1564,6 +1564,16 @@ function App() {
     setPendingOpen(null);
     handleNavigateToDoc(pendingOpen.noteId);
   }, [pendingOpen, activeNoteId, docs, handleNavigateToDoc]);
+  // Links to an auto-titled note follow its title once the note is left, not
+  // each title its first line passes through while typed (relinkRetitledNote).
+  const openedTitleRef = useRef<{ id: string; title: string } | null>(null);
+  const relinkRetitledNote = fs.relinkRetitledNote;
+  useEffect(() => {
+    const opened = openedTitleRef.current;
+    if (opened?.id === activeNoteId) return;
+    if (opened) void relinkRetitledNote(opened.id, opened.title);
+    openedTitleRef.current = activeDoc ? { id: activeDoc.id, title: activeDoc.fileName } : null;
+  }, [activeNoteId, relinkRetitledNote]);
   const handleCreateNoteFromPalette = useCallback((title: string) => {
     const from = docsRef.current[activeIndexRef.current]?.id ?? null;
     void fs.createNoteWithTitle(title).then((noteId) => {

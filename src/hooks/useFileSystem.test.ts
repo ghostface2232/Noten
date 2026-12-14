@@ -1894,6 +1894,45 @@ describe("useFileSystem — renameNote rewrites the links backlinks count", () =
   });
 });
 
+// An auto-title follows the first line, so editing it broke every link to the
+// note. Leaving the note rewrites them once, from the title it was opened with.
+describe("useFileSystem — relinkRetitledNote", () => {
+  it("rewrites links from the title the note was opened with to its title now", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const emitDocRenamedMock = windowSyncModule.emitDocRenamed as ReturnType<typeof vi.fn>;
+    emitDocRenamedMock.mockClear();
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "see [[New]]");
+    expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.content).toBe("see [[New]]");
+    expect(emitDocRenamedMock).toHaveBeenCalledWith(
+      "retitled", "/notes/retitled.md", "/notes/retitled.md", "New", false, "Old",
+    );
+  });
+
+  it.each([
+    ["the title is manual", { fileName: "New", customName: true }, []],
+    ["another note holds the new title", { fileName: "New" }, [makeDoc("other", { fileName: "New" })]],
+    ["another note holds the old title", { fileName: "New" }, [makeDoc("other", { fileName: "Old" })]],
+    ["the title did not change", { fileName: "Old" }, []],
+  ])("leaves links alone when %s", async (_name, retitledFields, extra) => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const retitled = makeDoc("retitled", retitledFields as Partial<NoteDoc>);
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker, ...(extra as NoteDoc[])], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+
+    expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
+  });
+});
+
 describe("useFileSystem — renameNote when the editor moved during it", () => {
   const OLD = "see [[Old]]";
 
