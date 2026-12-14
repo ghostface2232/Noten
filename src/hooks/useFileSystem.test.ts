@@ -9,6 +9,7 @@ import type { NoteMeta } from "../utils/metadataIO";
 
 // Shared mock state hoisted so any test can flip a fault without re-registering mocks.
 const refs = vi.hoisted(() => ({
+  migrating: false,
   writeShouldThrow: null as Error | null,
   // Per-path write fault — lets importFiles fail one source while others succeed.
   writeFaultByPath: new Map<string, Error>(),
@@ -50,6 +51,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 vi.mock("./useNotesLoader", () => ({
+  get migrationInProgress() { return refs.migrating; },
   saveManifest: vi.fn(async () => {}),
   deriveTitle: (s: string) => s.split("\n")[0]?.replace(/^#+\s*/, "") || "",
   sortNotes: <T,>(docs: T[]) => docs,
@@ -2198,6 +2200,25 @@ describe("useFileSystem — relinkRetitledNote", () => {
 
     expect(order[0]).toBe("rewrite landed");
     expect(order).toContain("trash /notes/linker.md");
+  });
+
+  // A relink queued after the folder-move drain resolved wrote into the old
+  // folder while the move copied it.
+  it("does not write while the notes folder is being moved", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+    refs.migrating = true;
+
+    try {
+      await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+    } finally {
+      refs.migrating = false;
+    }
+
+    expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
   });
 
   // The close and folder-move drains wait on this; a rewrite still running was dropped.

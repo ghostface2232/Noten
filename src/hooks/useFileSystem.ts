@@ -13,6 +13,7 @@ import {
   getFileBaseName,
   markGroupAsDeleted,
   markNoteTitleChanged,
+  migrationInProgress,
   markNotesPinnedChanged,
   markNotesColorChanged,
   type NoteDoc,
@@ -1436,7 +1437,8 @@ export function useFileSystem(
     // A note deleted during the awaits is gone from the store, its file moved
     // to the trash. Writing its old path then recreated the file, newer than
     // the trash entry, which reconcile restores as an edit made after trashing.
-    const mayRewrite = (id: string) => !isNoteLifecycleBlocked(id)
+    // A folder move blocks saves; a rewrite queued after its drain is too.
+    const mayRewrite = (id: string) => !migrationInProgress && !isNoteLifecycleBlocked(id)
       && libraryStore.getSnapshot().docs.some((entry) => entry.id === id);
 
     const rewriteInBackground = async (rw: ProposedRewrite) => {
