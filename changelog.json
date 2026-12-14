@@ -1,16 +1,26 @@
 {
   "ko": [
-    "#태그를 입력하다 Esc를 누르면 태그로 바뀌지 않고 글자 그대로 남습니다. #06b6d4 같은 색상 코드를 쓸 때 유용하며, 다시 열어도 유지됩니다. 실행 취소하면 다시 태그가 됩니다.",
-    "다른 곳에서 \\#로 써 둔 글자가 편집기에서 태그로 보이고 저장하면 실제 태그로 바뀌던 문제를 고쳤습니다. $로 감싼 수식 안의 #도 태그로 보지 않습니다.",
-    "태그 강조 모양을 알약형에서 모서리가 둥근 사각형으로 바꿨습니다.",
-    "Mermaid 다이어그램에서 그룹이 자기 자신 안에 들어가거나 클래스가 네임스페이스와 같은 이름일 때 화면이 멈추던 문제가 Mermaid 업데이트로 고쳐졌습니다.",
-    "빌드 도구와 라이브러리를 최신 패치 버전으로 업데이트했습니다."
+    "수동 이름이 없는 노트의 첫 줄을 고쳐 제목이 바뀌면, 그 노트를 떠날 때 다른 노트의 [[링크]]도 새 제목으로 바뀝니다.",
+    "이름을 바꿀 때 [[ 제목 ]]처럼 공백이 있거나 대소문자가 다른 링크도 백링크 패널과 똑같이 찾아서 바꾸고, 코드나 주석 안의 링크는 그대로 둡니다.",
+    "창을 여러 개 띄웠을 때 한 창에서 바꾼 설정이 다른 창의 변경을 되돌리던 문제, 다른 창에서 고친 노트의 자동 제목이 옛 제목으로 남던 문제, 노트를 불러오는 동안 바꾼 고정·색상이 사라지던 문제를 고쳤습니다.",
+    "표 셀 안에 목록·제목·인용 같은 블록을 넣거나 붙여넣으면 표가 둘로 갈라지던 문제를 고쳤습니다. 셀에는 한 줄 글과 이미지만 들어가며, 붙여넣은 내용은 셀의 줄로 바뀝니다.",
+    "접힌 Mermaid 다이어그램 소스로 커서가 들어가면 소스가 펼쳐집니다. 숨은 글자를 고치게 되던 문제를 고쳤습니다.",
+    "그룹과 노트를 함께 삭제한 뒤 실행 취소하면 노트가 같은 이름의 그룹으로 돌아옵니다. 여러 노트를 되돌릴 때 빈 노트가 영구 삭제되던 문제도 고쳤습니다.",
+    "휴지통의 노트 하나를 영구 삭제할 때도 확인을 묻습니다. 노트 폴더 충돌 창은 이제 취소 버튼에 초점을 둔 채 열립니다.",
+    "Ctrl+R이 창을 새로 고치던 문제, 검색이나 색상 필터 중에 새 그룹을 만들면 사이드바가 키 입력을 무시하던 문제를 고쳤습니다.",
+    "다른 창이나 링크 갱신으로 열린 노트 내용이 바뀌어도 입력 중인 커서가 그 자리에 머뭅니다.",
+    "사이드 패널 탭이 닫기 버튼 아래로 들어가던 문제를 고치고, 목차 탭 영어 이름을 Contents로 바꿨습니다. 제목 표시줄 메뉴 아이콘을 사이드바 아이콘과 맞췄습니다."
   ],
   "en": [
-    "Press Esc while typing a #tag to keep it as plain text, such as a colour code like #06b6d4. It stays that way after reopening the note, and undo turns it back into a tag.",
-    "Text written elsewhere as \\#word is no longer shown as a tag, and saving no longer turns it into one. A # inside $-delimited math is no longer read as a tag either.",
-    "Tags are highlighted as rounded rectangles instead of pills.",
-    "A Mermaid update fixes diagrams that froze when a group was nested inside itself or a class shared its namespace name.",
-    "Build tools and libraries are updated to their latest patch versions."
+    "When the first line of a note without a manual name changes its title, [[links]] to it in other notes follow the new title once you leave the note.",
+    "Renaming a note now finds links the way the Backlinks panel does, including [[ padded ]] or differently cased ones, and leaves links in code and comments alone.",
+    "With several windows open, a setting changed in one window no longer reverts another's, an auto-title follows edits made in another window, and a pin or colour set while notes load is kept.",
+    "Inserting or pasting a list, heading, quote or other block in a table cell no longer splits the table. Cells hold lines of text and images, and pasted content becomes the cell's lines.",
+    "A collapsed Mermaid diagram's source expands when the caret enters it, instead of edits landing in hidden text.",
+    "Undoing a delete of a group and its notes brings the notes back in a group of the same name. Undoing a delete of several notes no longer permanently deletes an empty one.",
+    "Permanently deleting a single note in the trash now asks first, and the notes folder conflict dialog opens with Cancel focused.",
+    "Ctrl+R no longer reloads the window, and creating a group under a search or colour filter no longer leaves the sidebar ignoring keys.",
+    "When the open note changes underneath you, from another window or a link update, the caret stays where you were typing.",
+    "Side-panel tabs no longer run under the close button, and the outline tab is now called Contents. The title-bar menu icon lines up with the sidebar icons."
   ]
 }
