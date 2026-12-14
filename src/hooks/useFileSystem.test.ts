@@ -9,6 +9,7 @@ import type { NoteMeta } from "../utils/metadataIO";
 
 // Shared mock state hoisted so any test can flip a fault without re-registering mocks.
 const refs = vi.hoisted(() => ({
+  migrating: false,
   writeShouldThrow: null as Error | null,
   // Per-path write fault — lets importFiles fail one source while others succeed.
   writeFaultByPath: new Map<string, Error>(),
@@ -50,6 +51,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 vi.mock("./useNotesLoader", () => ({
+  get migrationInProgress() { return refs.migrating; },
   saveManifest: vi.fn(async () => {}),
   deriveTitle: (s: string) => s.split("\n")[0]?.replace(/^#+\s*/, "") || "",
   sortNotes: <T,>(docs: T[]) => docs,
@@ -781,6 +783,55 @@ describe("useFileSystem — active-target flush verdicts", () => {
     expect(refs.librarySnapshot?.activeNoteId).toBe("t1");
     // The leaving doc stays dirty; its edits are captured, not marked clean.
     expect(refs.librarySnapshot?.docs.find((doc) => doc.id === "a")?.isDirty).toBe(true);
+  });
+});
+
+describe("useFileSystem — restoring several notes in a row", () => {
+  const entry = (id: string): TrashedNote => ({
+    id,
+    fileName: id,
+    originalFilePath: `/notes/${id}.md`,
+    trashFilePath: `/notes/.trash/${id}.md`,
+    trashedAt: 2000,
+    groupId: null,
+    createdAt: 1000,
+    updatedAt: 1500,
+    pinned: false,
+  });
+
+  // Undo restores each note in turn, and each restore opens its note. The
+  // next one pruned the previous as an empty note being left, deleting a
+  // note the user had just asked back, past the trash.
+  it("keeps an empty note restored just before", async () => {
+    readMock.mockImplementation(async (path: string) => (path.includes("t1") ? "" : "body"));
+    const { result } = renderFs({
+      docs: [makeDoc("a", { content: "kept" })],
+      trashedNotes: [entry("t1"), entry("t2")],
+    });
+
+    await act(async () => {
+      await result.current.restoreNote("t1");
+      await result.current.restoreNote("t2", { keepIfLeaving: ["t1", "t2"] });
+    });
+
+    expect(libraryStore.getSnapshot().docs.map((doc) => doc.id).sort()).toEqual(["a", "t1", "t2"]);
+  });
+
+  // The first restore can do nothing (another window already took the note
+  // out of trash); the empty note open before the undo is still not the undo's.
+  it("still prunes the empty note that was open before the undo", async () => {
+    readMock.mockImplementation(async () => "body");
+    const { result } = renderFs({
+      docs: [makeDoc("a", { content: "" }), makeDoc("b", { content: "kept" })],
+      trashedNotes: [entry("t2")],
+    });
+
+    await act(async () => {
+      await result.current.restoreNote("t1", { keepIfLeaving: ["t1", "t2"] });
+      await result.current.restoreNote("t2", { keepIfLeaving: ["t1", "t2"] });
+    });
+
+    expect(libraryStore.getSnapshot().docs.map((doc) => doc.id).sort()).toEqual(["b", "t2"]);
   });
 });
 
@@ -2109,6 +2160,92 @@ describe("useFileSystem — relinkRetitledNote", () => {
 
     expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
     expect(windowSyncModule.emitDocUpdated).not.toHaveBeenCalled();
+  });
+
+  // The rewrite's write bypasses autosave's per-note tail; landing after the
+  // delete moved the file to the trash, it recreated the note.
+  it("lets a rewrite's write in progress finish before deleting its note", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const writing = new Promise<void>((resolve) => { started = resolve; });
+    const order: string[] = [];
+    writeMock.mockImplementation(async (path: string) => {
+      if (path !== "/notes/linker.md") return;
+      started();
+      await gate;
+      order.push("rewrite landed");
+    });
+    copyFileMock.mockImplementation(async (from: string) => { order.push(`trash ${from}`); });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    let relink!: Promise<void>;
+    let deleting!: Promise<string[]>;
+    await act(async () => {
+      relink = result.current.relinkRetitledNote("retitled", "Old");
+      await writing;
+      deleting = result.current.deleteNotes(["linker"]);
+      // Give the delete every chance to run ahead of the write.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      release();
+      await relink;
+      await deleting;
+    });
+    writeMock.mockReset();
+    copyFileMock.mockReset();
+
+    expect(order[0]).toBe("rewrite landed");
+    expect(order).toContain("trash /notes/linker.md");
+  });
+
+  // A relink queued after the folder-move drain resolved wrote into the old
+  // folder while the move copied it.
+  it("does not write while the notes folder is being moved", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+    refs.migrating = true;
+
+    try {
+      await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+    } finally {
+      refs.migrating = false;
+    }
+
+    expect(writeMock).not.toHaveBeenCalledWith("/notes/linker.md", expect.anything());
+  });
+
+  // The close and folder-move drains wait on this; a rewrite still running was dropped.
+  it("settles awaitLinkRewrites only after a queued relink", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    writeMock.mockImplementation(async (path: string) => { if (path === "/notes/linker.md") await gate; });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    let drained = false;
+    await act(async () => {
+      void result.current.relinkRetitledNote("retitled", "Old");
+      void result.current.awaitLinkRewrites().then(() => { drained = true; });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+    expect(drained).toBe(false);
+    await act(async () => {
+      release();
+      await result.current.awaitLinkRewrites();
+    });
+    writeMock.mockReset();
+
+    expect(drained).toBe(true);
   });
 
   // Two rewrites at once each read the note before the other wrote it, and

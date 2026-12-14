@@ -55,6 +55,15 @@ describe("deleteGroupAndNotes", () => {
 });
 
 describe("undoNoteDelete", () => {
+  // Each restore opens its note; the next one would prune an empty one.
+  it("keeps the undo's own notes from each other's prune", async () => {
+    const restoreNote = vi.fn(async () => {});
+    const ids = ["a", "b", "c"];
+    await undoNoteDelete(ids, undefined, { restoreNote, isLive: () => true, createGroup: vi.fn() });
+
+    expect(restoreNote.mock.calls).toEqual([["a", ids], ["b", ids], ["c", ids]]);
+  });
+
   it("puts notes deleted with their group back into a group of that name", async () => {
     const order: string[] = [];
     const restoreNote = vi.fn(async (id: string) => { order.push(`restore ${id}`); });
