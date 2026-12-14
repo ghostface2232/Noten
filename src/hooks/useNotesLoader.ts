@@ -524,14 +524,12 @@ export async function purgeExpiredTrash(trashedNotes: TrashedNote[]): Promise<Tr
   try {
     notesDir = await getNotesDir();
   } catch (err) {
-    // Trash body removal below still works (absolute trashFilePath), but the
-    // asset-dir and meta sidecar cleanups depend on notesDir and now get
-    // skipped. Orphan files are recoverable on next launch's reconcile, but
-    // the partial-cleanup state should be diagnosable.
+    // The purge cannot read sidecars without notesDir, so every entry is kept
+    // for the next launch; a sweep that never runs should still show up.
     void logNotenError(new NotenError(
       "TRASH_PURGE_FAILED",
       "recoverable",
-      "purgeExpiredTrash: getNotesDir failed; bodies removed but meta/assets stay orphaned",
+      "purgeExpiredTrash: getNotesDir failed; expired trash kept for the next launch",
       { cause: err },
     ));
   }

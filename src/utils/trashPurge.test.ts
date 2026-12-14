@@ -148,10 +148,22 @@ describe("purgeTrashedNoteFiles", () => {
     expect(logMock).toHaveBeenCalledWith(expect.objectContaining({ code: "TRASH_PURGE_FAILED" }));
   });
 
-  it("still removes the body when the notes dir is unknown", async () => {
+  // A peer purge removes the sidecar last, so a missing one is not a restore.
+  it("purges when the sidecar is already gone", async () => {
     const fs = setup();
-    expect(await purgeTrashedNoteFiles(fs, null, trashed)).toBe(true);
+    await fs.remove(META);
+
+    expect(await purgeTrashedNoteFiles(fs, NOTES, trashed)).toBe(true);
     expect(await fs.exists(BODY)).toBe(false);
+    expect(removeAssetsMock).toHaveBeenCalledWith(NOTES, "t1");
+  });
+
+  // Without the notes dir the sidecar cannot be read, and the .trash path may
+  // already hold a newer incarnation of the same id.
+  it("removes nothing when the notes dir is unknown", async () => {
+    const fs = setup();
+    expect(await purgeTrashedNoteFiles(fs, null, trashed)).toBe(false);
+    expect(await fs.exists(BODY)).toBe(true);
     expect(removeAssetsMock).not.toHaveBeenCalled();
   });
 });

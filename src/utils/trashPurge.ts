@@ -24,19 +24,19 @@ import { markOwnWrite } from "../hooks/ownWriteTracker";
  * unless it is still this trash incarnation. When it is not, the entry is
  * reported done (this incarnation no longer exists) and no file is touched.
  *
- * `notesDir` null (unresolvable) still removes the body; the sidecar left
- * behind is bodyless and reconcile's orphan-meta cleanup takes it.
+ * With `notesDir` unresolvable the sidecar cannot be read, so nothing is
+ * removed and the entry stays for a retry: the .trash path may already hold
+ * a newer incarnation of the same id.
  */
 export async function purgeTrashedNoteFiles(
   fs: FileSystem,
   notesDir: string | null,
   note: TrashedNote,
 ): Promise<boolean> {
-  if (notesDir) {
-    const state = await readTrashIncarnation(fs, notesDir, note);
-    if (state === "unknown") return false;
-    if (state === "changed") return true;
-  }
+  if (!notesDir) return false;
+  const before = await readTrashIncarnation(fs, notesDir, note);
+  if (before === "unknown") return false;
+  if (before === "changed") return true;
   try {
     await fs.remove(note.trashFilePath);
   } catch (err) {
@@ -55,15 +55,13 @@ export async function purgeTrashedNoteFiles(
       return false;
     }
   }
-  if (notesDir) {
-    // A restore makes the sidecar live before it copies the body out, so a
-    // restore that raced the removal above shows up here.
-    const state = await readTrashIncarnation(fs, notesDir, note);
-    if (state === "unknown") return false;
-    if (state === "changed") return true;
-    await removeNoteAssetDir(notesDir, note.id);
-    await removeMeta(fs, notesDir, note.id);
-  }
+  // A restore makes the sidecar live before it copies the body out, so a
+  // restore that raced the removal above shows up here.
+  const after = await readTrashIncarnation(fs, notesDir, note);
+  if (after === "unknown") return false;
+  if (after === "changed") return true;
+  await removeNoteAssetDir(notesDir, note.id);
+  await removeMeta(fs, notesDir, note.id);
   return true;
 }
 
