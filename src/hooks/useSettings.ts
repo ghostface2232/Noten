@@ -153,17 +153,15 @@ async function persistSettings(settings: Settings) {
 // Re-read settings.json, apply a single key change on top of whatever is on
 // disk now, then atomically write. This narrows the multi-window clobber
 // window: if another window updated a different key between our reads, that
-// change survives. Returns the new on-disk state so callers can adopt it.
+// change survives.
 async function readMergeWriteSetting<K extends keyof Settings>(
   key: K,
   value: Settings[K],
-): Promise<Settings> {
+): Promise<void> {
   const attempt = async () => {
     const existing = await loadSettingsFromFile();
     const onDisk = existing === null ? firstRunDefaults() : existing;
-    const merged = { ...onDisk, [key]: value };
-    await persistSettings(merged);
-    return merged;
+    await persistSettings({ ...onDisk, [key]: value });
   };
   try {
     return await attempt();
@@ -306,7 +304,9 @@ export function useSettings() {
           setSettingsRaw(effective);
         }
         if (shouldResetFilter) {
-          try { await persistSettings(effective); } catch { /* best-effort */ }
+          // Every new window runs this, so write only the one key: the whole
+          // file read above may already be stale against another window.
+          try { await readMergeWriteSetting("colorFilter", null); } catch { /* best-effort */ }
         }
         if (!cancelled) setIsLoaded(true);
         return;
@@ -344,9 +344,13 @@ export function useSettings() {
       .then(() => readMergeWriteSetting(key, value));
     writeChainRef.current = job;
     try {
-      const merged = await job;
-      settingsRef.current = merged;
-      setSettingsRaw(merged);
+      await job;
+      // Adopt only this key. Other windows' keys on disk include view state
+      // (focus mode, outline, side panel tab, colour filter) that is theirs;
+      // adopting it entered focus mode here when this window changed a font.
+      const next = { ...settingsRef.current, [key]: value };
+      settingsRef.current = next;
+      setSettingsRaw(next);
       return true;
     } catch (err) {
       void logNotenError(new NotenError(
