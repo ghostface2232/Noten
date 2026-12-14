@@ -40,6 +40,7 @@ vi.mock("./useNotesLoader", () => ({
 
 import { useWindowSync, emitDocUpdated, resetDocBodyClocks, resetGroupSyncClocks, emitGroupsDelta, INLINE_BODY_MAX_CHARS } from "./useWindowSync";
 import { emit } from "@tauri-apps/api/event";
+import * as notesLoaderModule from "./useNotesLoader";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { getKnownDiskContent, resetKnownDiskContent, setKnownDiskContent } from "../utils/conflictBackup";
 import type { NoteGroup } from "../utils/noteTypes";
@@ -160,6 +161,26 @@ describe("useWindowSync — doc-renamed carries customName", () => {
       fileName: "Shopping list",
       customName: true,
     });
+  });
+});
+
+describe("useWindowSync — a peer's pin and colour during a load", () => {
+  // A note not held here yet (a cold load still reading its cache) got the
+  // event ignored but counted as touched, and its stale cache value then
+  // overrode the newer one on disk.
+  it("counts only an event it matched to a note it holds", async () => {
+    const touched = notesLoaderModule.noteMetaTouchedByPeer as ReturnType<typeof vi.fn>;
+    touched.mockClear();
+    renderWindowSync(async () => true, [makeDoc("a")]);
+    await waitFor(() => expect(refs.handlers.has("note-pinned-updated")).toBe(true));
+
+    act(() => {
+      refs.handlers.get("note-pinned-updated")?.({ payload: { sourceWindow: "window-b", docId: "missing", pinned: true } });
+      refs.handlers.get("note-color-updated")?.({ payload: { sourceWindow: "window-b", docId: "missing", color: "red" } });
+      refs.handlers.get("note-pinned-updated")?.({ payload: { sourceWindow: "window-b", docId: "a", pinned: true } });
+    });
+
+    expect(touched.mock.calls).toEqual([["a", "pinned"]]);
   });
 });
 
