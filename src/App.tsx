@@ -18,7 +18,7 @@ import {
 import { getCurrentWindow, Effect, LogicalSize } from "@tauri-apps/api/window";
 import { useMarkdownState } from "./hooks/useMarkdownState";
 import { getCurrentMarkdown, useFileSystem } from "./hooks/useFileSystem";
-import { saveManifest, flushPersistence, sortNotes, useNotesLoader, getNotesDir, getDefaultNotesDir, setNotesDir, restoreNotesDir, resetNotesDir, migrationInProgress, setMigrationInProgress } from "./hooks/useNotesLoader";
+import { deriveTitle, saveManifest, flushPersistence, sortNotes, useNotesLoader, getNotesDir, getDefaultNotesDir, setNotesDir, restoreNotesDir, resetNotesDir, migrationInProgress, setMigrationInProgress } from "./hooks/useNotesLoader";
 import { useAutoSave, type FlushResult } from "./hooks/useAutoSave";
 import { useNoteGroups } from "./hooks/useNoteGroups";
 import { useSettings, type ParagraphSpacing, type SidePanelTab } from "./hooks/useSettings";
@@ -1371,11 +1371,20 @@ function App() {
         });
         if (!wrote) return false;
         const restoredAt = Date.now();
+        // The restored body may have a different first line. Nothing else
+        // re-derives the title here, and the persist below writes the sidecar.
         setDocs((prev) => prev.map((doc) => (
           doc.id === record.docId
-            ? { ...doc, content: record.content, updatedAt: restoredAt, isDirty: false }
+            ? {
+                ...doc,
+                content: record.content,
+                fileName: doc.customName ? doc.fileName : deriveTitle(record.content) || doc.fileName,
+                updatedAt: restoredAt,
+                isDirty: false,
+              }
             : doc
         )));
+        void saveManifest(docs, docs[activeIndexRef.current]?.id ?? null, groupsRef.current).catch(() => {});
         // The editor is still showing the pre-recovery body for the open note,
         // and its next keystroke would serialize THAT back over what we just
         // restored. Repoint it before anyone can type.
