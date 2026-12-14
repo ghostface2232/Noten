@@ -1733,10 +1733,14 @@ export function useNotesLoader(
             const live = next.get(id);
             // A peer/local/watcher write to a projected id supersedes the
             // placeholder, including one that clears the body to "". A pin,
-            // colour or rename writes no body, and leaves it a placeholder.
+            // colour or rename writes no body, and leaves it a placeholder: a
+            // rename here bumps the time too, but also changes the title, which
+            // a body write onto the empty placeholder ("" stays "") never does.
             if (!live) deletedIds.add(id);
             else if (live !== doc) {
-              if (live.content !== doc.content || live.updatedAt !== doc.updatedAt) projectionIds.delete(id);
+              const bodyWritten = live.content !== doc.content
+                || (live.updatedAt !== doc.updatedAt && live.fileName === doc.fileName);
+              if (bodyWritten) projectionIds.delete(id);
               if (live.pinned !== doc.pinned) pinTouchedIds.add(id);
               if (live.color !== doc.color) colorTouchedIds.add(id);
             }
