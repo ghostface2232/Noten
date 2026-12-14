@@ -779,6 +779,36 @@ describe("useNotesLoader — canonical library store adapter", () => {
     expect(libraryStore.getSnapshot().docs[0]).toMatchObject({ content: "body-a", pinned: true, color: "red" });
   });
 
+  // A pin landing on a cache placeholder changed no body, yet unmarked it as
+  // a placeholder; with the cache stamped newer than the sidecar, its empty
+  // body then beat the body read from disk.
+  it("keeps the disk body when a peer only pins a cache placeholder", async () => {
+    let releaseReconcile!: () => void;
+    refs.reconcileGate = new Promise<void>((resolve) => { releaseReconcile = resolve; });
+    const a = makeDoc("a");
+    refs.fs!.seedTextFile(a.filePath, "body-a");
+    refs.decomposedDocs = [a];
+    refs.localCache = {
+      version: 2,
+      notesDirectory: "/test-appdata/notes",
+      notes: [{ id: a.id, filePath: a.filePath, fileName: a.fileName, createdAt: a.createdAt, updatedAt: a.updatedAt + 1000 }],
+    };
+    const { result } = renderHook(() => useNotesLoader("en", "updated-desc"));
+    await waitFor(() => expect(reconcileFolderModule.reconcileFolder).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.commitLibraryFromRemote((current) => ({
+      docs: current.docs.map((doc) => (doc.id === "a" ? { ...doc, pinned: true } : doc)),
+    })));
+
+    await act(async () => {
+      releaseReconcile();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false), { timeout: 2000 });
+
+    expect(libraryStore.getSnapshot().docs[0]).toMatchObject({ content: "body-a", pinned: true });
+  });
+
   it("does not persist or flush the cache projection while hydration is in flight", async () => {
     let releaseReconcile!: () => void;
     refs.reconcileGate = new Promise<void>((resolve) => { releaseReconcile = resolve; });
