@@ -934,6 +934,11 @@ function App() {
       // Through the ref: the hook's deleteGroup closes over the groups of the
       // render that started this delete.
       deleteGroup: (id) => noteGroupsRef.current.deleteGroup(id),
+      liveNoteIdsIn: (id) => {
+        const { docs, groups } = libraryStore.getSnapshot();
+        const members = groups.find((g) => g.id === id)?.noteIds ?? [];
+        return members.filter((nid) => docs.some((d) => d.id === nid));
+      },
     });
     reportNotesNotDeleted(noteIds, deletedIds);
     showDeleteUndoToast(deletedIds, groupDeleted && group ? { name: group.name } : undefined);

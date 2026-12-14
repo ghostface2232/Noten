@@ -7,7 +7,7 @@ describe("deleteGroupAndNotes", () => {
     const deleteNotes = vi.fn(async (ids: string[]) => { order.push("notes"); return ids; });
     const deleteGroup = vi.fn(() => { order.push("group"); });
 
-    const result = await deleteGroupAndNotes("g1", ["a", "b"], { deleteNotes, deleteGroup });
+    const result = await deleteGroupAndNotes("g1", ["a", "b"], { deleteNotes, deleteGroup, liveNoteIdsIn: () => [] });
 
     expect(order).toEqual(["notes", "group"]);
     expect(deleteGroup).toHaveBeenCalledWith("g1");
@@ -21,10 +21,36 @@ describe("deleteGroupAndNotes", () => {
     const result = await deleteGroupAndNotes("g1", ["a", "b"], {
       deleteNotes: async () => ["a"],
       deleteGroup,
+      liveNoteIdsIn: () => ["b"],
     });
 
     expect(deleteGroup).not.toHaveBeenCalled();
     expect(result).toEqual({ deletedIds: ["a"], groupDeleted: false });
+  });
+
+  // Decided from the ids chosen at the click, a note another window had
+  // deleted meanwhile left an empty group behind...
+  it("removes the group when a note was already deleted elsewhere", async () => {
+    const deleteGroup = vi.fn();
+    await deleteGroupAndNotes("g1", ["a", "b"], {
+      deleteNotes: async () => ["a"],
+      deleteGroup,
+      liveNoteIdsIn: () => [],
+    });
+
+    expect(deleteGroup).toHaveBeenCalledWith("g1");
+  });
+
+  // ...and a note moved into the group meanwhile was ungrouped with it.
+  it("keeps the group when a note was moved into it meanwhile", async () => {
+    const deleteGroup = vi.fn();
+    await deleteGroupAndNotes("g1", ["a", "b"], {
+      deleteNotes: async (ids) => ids,
+      deleteGroup,
+      liveNoteIdsIn: () => ["c"],
+    });
+
+    expect(deleteGroup).not.toHaveBeenCalled();
   });
 });
 
