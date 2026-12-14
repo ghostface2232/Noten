@@ -24,6 +24,7 @@ import type { TiptapEditorHandle } from "../components/TiptapEditor";
 import type { Locale, NotesSortOrder } from "./useSettings";
 import { getDefaultDocumentTitle } from "../utils/documentTitle";
 import { normalizeNoteTitle } from "../utils/noteText";
+import { rewriteWikiLinks } from "../utils/noteRefs";
 import { duplicateNoteAssets } from "../utils/imageAssetUtils";
 import { emitDocCreated, emitDocDeleted, emitDocRenamed, emitGroupsDelta, emitNoteColorUpdated, emitNotePinnedUpdated, emitTrashUpdated } from "./useWindowSync";
 import { diffGroupsDelta, type GroupsDelta } from "../utils/groupsDelta";
@@ -45,10 +46,6 @@ const MD_FILTERS = [{ name: "Markdown", extensions: ["md", "markdown", "mdx", "t
 
 function getFileName(path: string): string {
   return path.split(/[\\/]/).pop() || "untitled.md";
-}
-
-function escapeRegexForRename(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // A sidecar that exists but cannot be read or parsed (cloud placeholder, AV
@@ -1350,17 +1347,9 @@ export function useFileSystem(
     const oldTitleIsAmbiguous = oldTitleKey !== ""
       && liveDocs.filter((entry) => normalizeNoteTitle(entry.fileName) === oldTitleKey).length > 1;
 
-    // Case-insensitive match — bracketed form `[[OldTitle]]` is the fenced
-    // delimiter, so we don't need word boundaries. Case-insensitive so
-    // `[[foo]]`, `[[Foo]]`, `[[FOO]]` all update together, and the new
-    // casing from `trimmed` replaces whatever was matched.
-    const rewritePattern = new RegExp(
-      `\\[\\[${escapeRegexForRename(oldName)}\\]\\]`,
-      "gi",
-    );
-    // A function, not a string: String.replace expands `$&`, `$'` and `$$` in
-    // a string replacement, and the rewritten body leaves no .conflicts copy.
-    const replacement = () => `[[${trimmed}]]`;
+    // Links are found and read as backlinks read them, so what the panel
+    // counts is what gets rewritten, and `[[Old]]` in code is left alone.
+    const rewriteLinks = (markdown: string) => rewriteWikiLinks(markdown, oldName, trimmed);
     const now = Date.now();
 
     // Settle the autosave machine for every doc we may rewrite BEFORE touching
@@ -1408,7 +1397,7 @@ export function useFileSystem(
           continue;
         }
       }
-      const updated = base.replace(rewritePattern, replacement);
+      const updated = rewriteLinks(base);
       if (updated === base) continue;
       proposed.push({
         docId: entry.id,
@@ -1445,7 +1434,7 @@ export function useFileSystem(
       } catch {
         return;
       }
-      rw.updated = disk.replace(rewritePattern, replacement);
+      rw.updated = rewriteLinks(disk);
       if (rw.updated === disk) return;
       if (await rewriteNoteFile(rw.filePath, rw.updated, "renameNote.rewrite", rw.docId)) {
         committed.add(rw.docId);
@@ -1466,7 +1455,7 @@ export function useFileSystem(
       // note opened meanwhile was read from disk, and the editor is newer.
       editorBeforeWrite = getCurrentMarkdown(tiptapRef);
       if (onScreen.docId !== activeDocId || editorBeforeWrite !== editorAtStart) {
-        onScreen.updated = editorBeforeWrite.replace(rewritePattern, replacement);
+        onScreen.updated = rewriteLinks(editorBeforeWrite);
       }
       const filePath = libraryStore.getSnapshot().docs.find((entry) => entry.id === onScreen.docId)?.filePath;
       // No file path on the active doc — memory only.
@@ -1489,7 +1478,7 @@ export function useFileSystem(
       // only copy and has to count as edited, or leaving the note would drop it.
       const markdown = shownRewrite === onScreen && editorNow === editorBeforeWrite
         ? shownRewrite.updated
-        : editorNow.replace(rewritePattern, replacement);
+        : rewriteLinks(editorNow);
       const matchesDisk = markdown === shownRewrite.updated;
       if (markdown !== editorNow) {
         tiptapRef.current?.openDocument?.({

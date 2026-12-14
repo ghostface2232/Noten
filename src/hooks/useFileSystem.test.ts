@@ -1872,6 +1872,23 @@ describe("useFileSystem — renameNote keeps the active note", () => {
   });
 });
 
+// The rewrite reads links as backlinks do: a padded link is a link to the
+// note, and `[[Old]]` in code is not one.
+describe("useFileSystem — renameNote rewrites the links backlinks count", () => {
+  it("rewrites a padded link and leaves one in code", async () => {
+    const body = "[[ Old ]] and `[[Old]]`";
+    readMock.mockImplementation(async () => body);
+    const renamed = makeDoc("renamed", { fileName: "Old", customName: true });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: body });
+    const { result } = renderFs({ docs: [elsewhere, renamed, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.renameNote(1, "New"); });
+
+    expect(writeMock).toHaveBeenCalledWith("/notes/linker.md", "[[New]] and `[[Old]]`");
+  });
+});
+
 describe("useFileSystem — renameNote when the editor moved during it", () => {
   const OLD = "see [[Old]]";
 
