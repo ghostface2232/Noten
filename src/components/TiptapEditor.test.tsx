@@ -214,6 +214,43 @@ describe("TiptapEditor: the open note changed underneath", () => {
     expect(editor().getMarkdown()).toContain("[[New]]");
     expect(editor().state.selection.from).toBe(4);
   });
+
+  // A partial replace through Transform.replace refits the slice and would
+  // not cross a cell boundary, adding columns instead.
+  it("changes two cells of a table without reshaping it", async () => {
+    const { editor, handle, open } = mountEditor();
+    await open("n", "intro\n\n| a | b |\n| --- | --- |\n| c [[Old]] | [[Old]] d |\n\nend");
+
+    await act(async () => {
+      handle().openDocument({ noteId: "n", filePath: "/notes/n.md", markdown: "intro\n\n| a | b |\n| --- | --- |\n| c [[New]] | [[New]] d |\n\nend", reason: "file-watch" });
+    });
+
+    const rows: number[] = [];
+    editor().state.doc.descendants((node) => {
+      if (node.type.name === "tableRow") rows.push(node.childCount);
+    });
+    expect(rows).toEqual([2, 2]);
+    expect(editor().getMarkdown()).toContain("| c [[New]] | [[New]] d |");
+  });
+
+  // The editor keeps an empty paragraph after a note ending in another block;
+  // the parsed text has none, so every line after the change differed.
+  it("keeps the caret in a note that ends in a list", async () => {
+    const { editor, handle, open } = mountEditor();
+    await open("n", "see [[Old]]\n\n- item one\n- item two");
+    const caret = editor().state.doc.content.size - 8;
+    await act(async () => {
+      const e = editor();
+      e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, caret)));
+    });
+
+    await act(async () => {
+      handle().openDocument({ noteId: "n", filePath: "/notes/n.md", markdown: "see [[New]]\n\n- item one\n- item two", reason: "file-watch" });
+    });
+
+    expect(editor().getMarkdown()).toContain("[[New]]");
+    expect(editor().state.selection.from).toBe(caret);
+  });
 });
 
 describe("TiptapEditor: opening a note is not an edit", () => {
