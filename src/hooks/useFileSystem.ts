@@ -1553,6 +1553,16 @@ export function useFileSystem(
     };
   };
 
+  // A rewritten body is on disk, so adopting it keeps memory == disk, unless
+  // a save of the note landed after it: the note was opened and typed in
+  // while the rest of the rewrite ran, and that save, not the rewrite, is
+  // what disk now holds. Adopting the rewrite then hid the typed text.
+  const adoptRewrite = (entry: NoteDoc, updated: { content: string; updatedAt: number } | undefined): NoteDoc => (
+    !updated || entry.updatedAt > updated.updatedAt
+      ? entry
+      : { ...entry, content: updated.content, updatedAt: updated.updatedAt }
+  );
+
   const renameNoteNow = async (targetId: string, newName: string): Promise<RenameNoteResult> => {
     const { docs: liveDocs, activeDocId } = getStoreDocsSnapshot();
     const doc = liveDocs.find((entry) => entry.id === targetId);
@@ -1586,13 +1596,7 @@ export function useFileSystem(
       if (entry.id === doc.id) {
         return { ...entry, fileName: trimmed, updatedAt: now, customName: true };
       }
-      const updated = rewritten.get(entry.id);
-      if (updated === undefined) return entry;
-      // `committed` means the rewritten body is already on disk, so adopting
-      // it here keeps memory == disk even if a peer body landed mid-rename;
-      // that conflict is resolved at the disk level (LWW + .conflicts backup),
-      // not by preferring the in-memory peer copy over what was just written.
-      return { ...entry, content: updated.content, updatedAt: Math.max(entry.updatedAt, updated.updatedAt) };
+      return adoptRewrite(entry, rewritten.get(entry.id));
     }), activeId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
     emitDocRenamed(doc.id, doc.filePath, doc.filePath, trimmed, true);
     return { renamed: true, linkRewriteSkipped: oldTitleIsAmbiguous };
@@ -1625,12 +1629,7 @@ export function useFileSystem(
 
     const rewritten = await rewriteLinksToNote(docId, titleAtOpen, doc.fileName, liveDocs, activeDocId);
     if (rewritten.size === 0) return;
-    sortAndPersistDocs((prev) => prev.map((entry) => {
-      const updated = rewritten.get(entry.id);
-      return updated === undefined
-        ? entry
-        : { ...entry, content: updated.content, updatedAt: Math.max(entry.updatedAt, updated.updatedAt) };
-    }), libraryStore.getSnapshot().activeNoteId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
+    sortAndPersistDocs((prev) => prev.map((entry) => adoptRewrite(entry, rewritten.get(entry.id))), libraryStore.getSnapshot().activeNoteId, notesSortOrder, locale, setDocs, setActiveIndex, groupsRef.current);
   };
   relinkRetitledNoteNowRef.current = relinkRetitledNoteNow;
 

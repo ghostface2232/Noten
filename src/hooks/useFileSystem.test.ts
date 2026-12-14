@@ -2013,6 +2013,29 @@ describe("useFileSystem — relinkRetitledNote", () => {
     expect(writeMock).toHaveBeenLastCalledWith("/notes/open.md", "Hello [[New]] world");
   });
 
+  // The rewrite's commit waits for the rest of it; a note opened, typed in
+  // and saved meanwhile is newer than the rewrite on disk.
+  it("keeps a save that landed after the rewrite", async () => {
+    readMock.mockImplementation(async () => "see [[Old]]");
+    writeMock.mockImplementation(async (path: string) => {
+      if (path !== "/notes/linker.md") return;
+      libraryStore.commit({
+        docs: libraryStore.getSnapshot().docs.map((doc) => (
+          doc.id === "linker" ? { ...doc, content: "typed see [[Old]]", updatedAt: Date.now() + 60_000 } : doc
+        )),
+      }, "local");
+    });
+    const retitled = makeDoc("retitled", { fileName: "New" });
+    const elsewhere = makeDoc("elsewhere", { content: "other" });
+    const linker = makeDoc("linker", { content: "see [[Old]]" });
+    const { result } = renderFs({ docs: [elsewhere, retitled, linker], activeIndex: 0 });
+
+    await act(async () => { await result.current.relinkRetitledNote("retitled", "Old"); });
+    writeMock.mockReset();
+
+    expect(libraryStore.getSnapshot().docs.find((doc) => doc.id === "linker")?.content).toBe("typed see [[Old]]");
+  });
+
   // Two rewrites at once each read the note before the other wrote it, and
   // the second write dropped the first one's link.
   it("runs link rewrites one after another", async () => {
