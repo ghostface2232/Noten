@@ -414,7 +414,9 @@ export function rewriteWikiLinks(markdown: string, oldTitle: string, newTitle: s
     let out = "";
     let last = 0;
     for (const match of masked.matchAll(WIKI_LINK)) {
-      const target = undoSavedEscaping(match[1].replace(/\ufffc/g, " ").trim());
+      // Placeholders are kept in the body, unlike extractNoteRefs, so a link
+      // holding code or a comment never matches: replacing it would drop them.
+      const target = undoSavedEscaping(match[1].trim());
       if (normalizeNoteTitle(target) !== wanted) continue;
       out += raw.slice(last, match.index) + `[[${newTitle}]]`;
       last = match.index + match[0].length;

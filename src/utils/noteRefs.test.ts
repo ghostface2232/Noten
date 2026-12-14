@@ -263,6 +263,12 @@ describe("rewriteWikiLinks", () => {
       .toBe("[[New]] `[[Old]]` <!-- [[Old]] --> [[New]]");
   });
 
+  it("leaves a link holding code or a comment in its brackets as written", () => {
+    for (const markdown of ["[[Old`x`]]", "[[Old<!-- k -->]]"]) {
+      expect(rewriteWikiLinks(markdown, "Old", "New")).toBe(markdown);
+    }
+  });
+
   it("writes a replacement holding $ characters literally", () => {
     expect(rewriteWikiLinks("[[Old]]", "Old", "$& $1")).toBe("[[$& $1]]");
   });
