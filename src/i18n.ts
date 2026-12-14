@@ -414,6 +414,7 @@ const dict = {
   "trash.empty": { en: "No deleted notes", ko: "삭제된 노트가 없습니다" },
   "trash.emptyAll": { en: "Empty All", ko: "모두 비우기" },
   "trash.emptyAllConfirm": { en: "Permanently delete all trashed notes?", ko: "삭제된 모든 노트를 영구 삭제하시겠습니까?" },
+  "trash.deleteConfirm": { en: "Permanently delete \"{name}\"?", ko: "\"{name}\" 노트를 영구 삭제하시겠습니까?" },
   "trash.restore": { en: "Restore", ko: "복원" },
   "trash.deletePermanently": { en: "Delete", ko: "삭제" },
   "trash.daysLeft": { en: "{n} days left", ko: "{n}일 남음" },

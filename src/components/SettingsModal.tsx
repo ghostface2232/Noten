@@ -470,7 +470,8 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
   const i = (key: Parameters<typeof t>[0]) => t(key, locale);
   const [tab, setTab] = useState<TabId>("general");
   const [appVersion, setAppVersion] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  // A purge is irreversible, so both Empty All and a single row's Delete ask first.
+  const [confirmTarget, setConfirmTarget] = useState<{ kind: "all" } | { kind: "note"; note: TrashedNote } | null>(null);
   const updateAvailable = updaterState.status === "available" || updaterState.status === "downloading" || updaterState.status === "ready" || updaterState.status === "installing";
   // Highlights for the version being offered, carried in the updater manifest so
   // they render before the update is installed.
@@ -803,7 +804,7 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
                       size="medium"
                       appearance="subtle"
                       className={styles.subtleButton}
-                      onClick={() => setConfirmOpen(true)}
+                      onClick={() => setConfirmTarget({ kind: "all" })}
                       style={{ ...subtleBtnStyle, color: tokens.colorPaletteRedForeground1 }}
                     >
                       {i("trash.emptyAll")}
@@ -842,7 +843,7 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
                               size="medium"
                               appearance="subtle"
                               className={styles.subtleButton}
-                              onClick={() => onPermanentlyDeleteNote(note.id)}
+                              onClick={() => setConfirmTarget({ kind: "note", note })}
                               style={{ ...subtleBtnStyle, color: tokens.colorPaletteRedForeground1 }}
                             >
                               {i("trash.deletePermanently")}
@@ -995,8 +996,8 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
       </DialogSurface>
     </Dialog>
 
-    {/* Empty All confirm dialog — must be outside settings Dialog to avoid event interference */}
-    <Dialog open={confirmOpen} onOpenChange={(_, data) => { if (!data.open) setConfirmOpen(false); }}>
+    {/* Purge confirm dialog — must be outside settings Dialog to avoid event interference */}
+    <Dialog open={confirmTarget !== null} onOpenChange={(_, data) => { if (!data.open) setConfirmTarget(null); }}>
       <DialogSurface
         style={{
           maxWidth: "340px",
@@ -1009,15 +1010,17 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
           boxShadow: themeStyles.surfaceShadow,
         }}
       >
-        <div style={{ fontSize: "14px", color: tokens.colorNeutralForeground1, lineHeight: "1.5", textAlign: "center", userSelect: "none" }}>
-          {i("trash.emptyAllConfirm")}
+        <div style={{ fontSize: "14px", color: tokens.colorNeutralForeground1, lineHeight: "1.5", textAlign: "center", userSelect: "none", overflowWrap: "anywhere" }}>
+          {confirmTarget?.kind === "note"
+            ? i("trash.deleteConfirm").replace("{name}", confirmTarget.note.fileName)
+            : i("trash.emptyAllConfirm")}
         </div>
         <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginTop: "20px" }}>
           <Button
             size="medium"
             appearance="subtle"
             className={styles.subtleButton}
-            onClick={() => setConfirmOpen(false)}
+            onClick={() => setConfirmTarget(null)}
             style={subtleBtnStyle}
           >
             {i("trash.cancel")}
@@ -1027,8 +1030,10 @@ export function SettingsModal({ open, onClose, settings, isDarkMode, onUpdate, c
             appearance="subtle"
             className={styles.subtleButton}
             onClick={async () => {
-              setConfirmOpen(false);
-              await onEmptyTrash();
+              const target = confirmTarget;
+              setConfirmTarget(null);
+              if (target?.kind === "note") await onPermanentlyDeleteNote(target.note.id);
+              else if (target?.kind === "all") await onEmptyTrash();
             }}
             style={{ ...subtleBtnStyle, color: tokens.colorPaletteRedForeground1 }}
           >
