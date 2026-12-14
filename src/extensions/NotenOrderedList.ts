@@ -6,6 +6,7 @@ import {
 import { OrderedList, detectMarkerType, markerToStart, toRoman } from "@tiptap/extension-list";
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, type Selection, type Transaction } from "@tiptap/pm/state";
+import { inTableCell } from "./NotenTable";
 import { wrapInList } from "@tiptap/pm/schema-list";
 import { StepMap, canJoin } from "@tiptap/pm/transform";
 import { MAX_LETTER_POSITION, normalizeListItemContent } from "./NotenListItem";
@@ -71,17 +72,6 @@ export function selectedOrderedListStyle(selection: Selection): OrderedListStyle
 function targetList(selection: Selection): { node: ProseMirrorNode; pos: number } | null {
   if (selection instanceof NodeSelection && isList(selection.node)) return { node: selection.node, pos: selection.from };
   return findParentNodeClosestToPos(selection.$from, isList) ?? null;
-}
-
-// Whether the selection starts inside a table cell; a CellSelection (what
-// prosemirror-tables makes of a selected table) starts in its first cell.
-function inTableCell(selection: Selection): boolean {
-  const { $from } = selection;
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const role = $from.node(depth).type.spec.tableRole;
-    if (role === "cell" || role === "header_cell") return true;
-  }
-  return false;
 }
 
 // Turn every heading and code block the selection touches into a paragraph,

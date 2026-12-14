@@ -9,6 +9,7 @@ import {
 } from "../components/SlashCommand";
 import { pickAndInsertImage } from "./ImageDrop";
 import { insertMermaidCodeBlock } from "./mermaidCommands";
+import { inTableCell } from "./NotenTable";
 import { t, type I18nKey } from "../i18n";
 import type { Locale } from "../hooks/useSettings";
 
@@ -176,12 +177,9 @@ const SLASH_DEFS: SlashItemDef[] = [
     command: ({ editor, range }) => { editor.chain().focus().deleteRange(range).run(); pickAndInsertImage(editor); } },
   { titleKey: "slash.table", descKey: "slash.table.desc", searchTerms: ["table", "grid", "spreadsheet", "표", "테이블", "도표"], icon: "Table",
     command: ({ editor, range }) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        .run();
+      const chain = editor.chain().focus().deleteRange(range);
+      if (!inTableCell(editor.state.selection)) chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true });
+      chain.run();
     } },
 ];
 

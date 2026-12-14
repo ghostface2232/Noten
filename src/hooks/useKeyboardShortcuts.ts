@@ -21,18 +21,6 @@ function isDialogTarget(target: EventTarget | null) {
   return !!element?.closest('[role="dialog"]');
 }
 
-function isTextEntryTarget(target: EventTarget | null) {
-  const element = shortcutTargetElement(target);
-  if (!element) return false;
-  const tag = element.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA") return true;
-  // Any contentEditable host (the editor is also one, but a stray editable
-  // surface elsewhere must count too — otherwise Ctrl+R would fall through to
-  // the sidebar handler, which bails on contentEditable, and nothing blocks
-  // the WebView reload).
-  return !!element.closest('[contenteditable="true"], [contenteditable=""]');
-}
-
 export type DocSearchFocusTarget = "find" | "replace";
 
 export interface UseKeyboardShortcutsParams {
@@ -67,16 +55,6 @@ export function useKeyboardShortcuts({
 }: UseKeyboardShortcutsParams) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // The sidebar-active flag is set on mousedown and goes stale once focus
-      // moves into a text-entry region by other means (e.g. Tab into the
-      // editor, or a rename field). Confirm the live keydown target really is
-      // outside the editor / inputs, so Ctrl+R is only let through to the
-      // sidebar's rename handler when that handler would actually act on it —
-      // otherwise a stale flag lets Ctrl+R fall through and reload the WebView.
-      const sidebarFocused =
-        document.documentElement.dataset.sidebarActive === "1" &&
-        !isEditorShortcutTarget(e.target) &&
-        !isTextEntryTarget(e.target);
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
@@ -102,8 +80,11 @@ export function useKeyboardShortcuts({
         return;
       }
 
-      // Block browser/WebView shortcuts; Ctrl+R is sidebar rename when focused.
-      if ((ctrl && key === "r" && !sidebarFocused) || (ctrl && e.shiftKey && key === "r")) { e.preventDefault(); return; }
+      // Block browser/WebView shortcuts. Ctrl+R is always blocked: the sidebar's
+      // rename runs from its own window listener, which ignores defaultPrevented,
+      // and letting it through whenever the sidebar might handle it reloaded the
+      // WebView each time the sidebar ended up not handling it after all.
+      if (ctrl && key === "r") { e.preventDefault(); return; }
       if (e.key === "F5" || e.key === "F12" || e.key === "F7") { e.preventDefault(); return; }
       if (ctrl && e.shiftKey && (key === "i" || key === "j" || key === "c")) { e.preventDefault(); return; }
       if (ctrl && key === "u") { e.preventDefault(); return; }

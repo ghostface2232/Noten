@@ -77,11 +77,13 @@ describe("useKeyboardShortcuts — Ctrl+R / WebView reload guard", () => {
     expect(pressCtrlR(plainEl)).toBe(true);
   });
 
-  it("lets Ctrl+R through to the sidebar rename handler when the sidebar is active and focus is outside any text-entry region", () => {
+  // The sidebar's rename runs from its own listener either way. Letting
+  // Ctrl+R through whenever the sidebar was active reloaded the WebView when
+  // the sidebar then ignored the key (e.g. a group rename with no input).
+  it("blocks Ctrl+R even when the sidebar is active and focus is outside any text-entry region", () => {
     document.documentElement.dataset.sidebarActive = "1";
     renderHook(() => useKeyboardShortcuts(makeParams()));
-    // Not prevented here: the sidebar's own keydown handler performs the rename.
-    expect(pressCtrlR(plainEl)).toBe(false);
+    expect(pressCtrlR(plainEl)).toBe(true);
   });
 
   it("blocks Ctrl+R when the sidebar flag is stale but focus is now inside the editor (Tab-after-click)", () => {

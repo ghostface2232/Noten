@@ -15,6 +15,7 @@ import {
 } from "../utils/imageAssetUtils";
 import { isImageNodeName } from "../utils/imageNode";
 import { extractMermaidSourceFromSvg } from "./mermaidSourceMetadata";
+import { inTableCell, posInTableCell } from "./NotenTable";
 
 const IMAGE_MIME = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"];
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -82,14 +83,17 @@ function mermaidCodeBlockContent(source: string): Content {
 /**
  * Build the editor node for an ingested file: a Mermaid code block when the
  * file is an SVG carrying our embedded source, otherwise an image node.
+ * `inCell` keeps such an SVG an image: a table cell cannot hold a code block,
+ * and inserting one would split the table.
  */
 async function buildNodeFromBinary(
   editor: Editor,
   bytes: Uint8Array<ArrayBuffer>,
   mime: string,
-  fileName?: string,
+  fileName: string | undefined,
+  inCell: boolean,
 ): Promise<Content> {
-  if (isSvg(mime, fileName)) {
+  if (isSvg(mime, fileName) && !inCell) {
     const source = readEmbeddedMermaidSource(bytes);
     if (source) return mermaidCodeBlockContent(source);
   }
@@ -97,15 +101,15 @@ async function buildNodeFromBinary(
   return { type: "image", attrs: { src, width, height } };
 }
 
-async function buildNodeFromPath(editor: Editor, path: string): Promise<Content> {
+async function buildNodeFromPath(editor: Editor, path: string, inCell: boolean): Promise<Content> {
   const ext = path.split(".").pop() ?? "png";
   const mime = mimeFromExt(ext);
   const bytes = await readFile(path);
-  return buildNodeFromBinary(editor, bytes, mime, path);
+  return buildNodeFromBinary(editor, bytes, mime, path, inCell);
 }
 
-export async function buildImageContentFromPaths(editor: Editor, paths: string[]): Promise<Content[]> {
-  return Promise.all(paths.map((path) => buildNodeFromPath(editor, path)));
+export async function buildImageContentFromPaths(editor: Editor, paths: string[], inCell = false): Promise<Content[]> {
+  return Promise.all(paths.map((path) => buildNodeFromPath(editor, path, inCell)));
 }
 
 export async function buildImageMarkdownFromPaths(editor: Editor, paths: string[]): Promise<string> {
@@ -130,7 +134,9 @@ export async function insertImagesAtPosition(
   paths: string[],
   pos?: number,
 ): Promise<void> {
-  const content = await buildImageContentFromPaths(editor, paths);
+  const { doc, selection } = editor.state;
+  const inCell = posInTableCell(typeof pos === "number" ? doc.resolve(pos) : selection.$from);
+  const content = await buildImageContentFromPaths(editor, paths, inCell);
   if (content.length === 0) return;
 
   const chain = editor.chain().focus();
@@ -197,11 +203,13 @@ const ImageDrop = Extension.create({
               top: event.clientY,
             });
 
+            // Read now: the document can change while the files are read.
+            const inCell = posInTableCell(pos ? view.state.doc.resolve(pos.pos) : view.state.selection.$from);
             images.forEach((file) => {
               void (async () => {
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 const mime = file.type || mimeFromExt(file.name.split(".").pop() ?? "png");
-                const node = await buildNodeFromBinary(editor, bytes, mime, file.name);
+                const node = await buildNodeFromBinary(editor, bytes, mime, file.name, inCell);
                 const chain = editor.chain().focus();
                 if (pos) chain.setTextSelection(pos.pos);
                 chain.insertContent(node).run();
@@ -211,7 +219,7 @@ const ImageDrop = Extension.create({
             return true;
           },
 
-          handlePaste(_view, event) {
+          handlePaste(view, event) {
             const items = event.clipboardData?.items;
             if (!items) return false;
 
@@ -222,6 +230,7 @@ const ImageDrop = Extension.create({
 
             event.preventDefault();
 
+            const inCell = inTableCell(view.state.selection);
             imageItems.forEach((item) => {
               const file = item.getAsFile();
               if (!file) return;
@@ -229,7 +238,7 @@ const ImageDrop = Extension.create({
               void (async () => {
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 const mime = file.type || mimeFromExt(file.name.split(".").pop() ?? "png");
-                const node = await buildNodeFromBinary(editor, bytes, mime, file.name);
+                const node = await buildNodeFromBinary(editor, bytes, mime, file.name, inCell);
                 editor.chain().focus().insertContent(node).run();
               })().catch((error) => reportImageFailure("paste", error));
             });

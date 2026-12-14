@@ -20,8 +20,6 @@ import { Markdown } from "@tiptap/markdown";
 import Placeholder from "@tiptap/extension-placeholder";
 import Typography from "@tiptap/extension-typography";
 import { TableRow } from "@tiptap/extension-table-row";
-import { TableCell } from "@tiptap/extension-table-cell";
-import { TableHeader } from "@tiptap/extension-table-header";
 import { usePopoverAnchor, type PopoverReference } from "../hooks/usePopoverAnchor";
 import { useHoverDismissTimer } from "../hooks/useHoverDismissTimer";
 import { HOVER_SAFE_ZONE_PX, isPointInExpandedRect } from "../utils/popoverGeometry";
@@ -54,7 +52,7 @@ import IncrementalMarkdown from "../extensions/IncrementalMarkdown";
 import { NotenImage, NotenInlineImage } from "../extensions/NotenImage";
 import { RawMarkdown } from "../extensions/RawMarkdown";
 import { isImageNodeName } from "../utils/imageNode";
-import { NotenTable } from "../extensions/NotenTable";
+import { NotenTable, NotenTableCell, NotenTableHeader, flattenForCell, inTableCell } from "../extensions/NotenTable";
 import { createNotenTaskItem } from "../extensions/NotenTaskItem";
 import NotenTaskList from "../extensions/NotenTaskList";
 import TableNodeSelect from "../extensions/TableNodeSelect";
@@ -347,7 +345,9 @@ const MarkdownPaste = Extension.create({
             event.preventDefault();
 
             const { tr } = view.state;
-            tr.replaceSelection(new Slice(doc.content, 0, 0));
+            const slice = new Slice(doc.content, 0, 0);
+            // Replaces the slice transformPasted saw, so it must flatten too.
+            tr.replaceSelection(inTableCell(view.state.selection) ? flattenForCell(slice) : slice);
             view.dispatch(tr.scrollIntoView());
             requestAnimationFrame(() => {
               refreshSpellcheckMarkers(editor, true);
@@ -790,8 +790,8 @@ const TiptapEditorBase = forwardRef<TiptapEditorHandle, TiptapEditorProps>(
           lastColumnResizable: false,
         }),
         TableRow,
-        TableCell,
-        TableHeader,
+        NotenTableCell,
+        NotenTableHeader,
         TableNodeSelect,
         EscapeFirstBlock,
         MarkdownPaste,

@@ -65,6 +65,7 @@ function makeProps(docs: NoteDoc[], sidebarSearchQuery = "") {
     onToggleGroupCollapsed: vi.fn(),
     onReorderGroups: vi.fn(),
     onDeleteNotes: vi.fn(),
+    onDeleteGroupAndNotes: vi.fn(() => Promise.resolve()),
     selectMode: false,
     onSelectModeChange: vi.fn(),
     pendingRenameGroupId: null,
@@ -358,5 +359,71 @@ describe("Sidebar search", () => {
     // An edited body is re-stripped and re-lowercased.
     rerender([searchDocs[0], { ...searchDocs[1], content: "a gamma note too" }]);
     expect(visibleNoteIds().sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("Sidebar group deletion", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  // The group used to be removed synchronously, before any note was trashed:
+  // a note whose delete failed stayed live but ungrouped, and Undo brought
+  // the notes back without their group.
+  it("hands \"Delete group and notes\" to one handler instead of removing the group up front", async () => {
+    vi.useFakeTimers();
+    const props = {
+      ...makeProps(docs),
+      groups: [{ id: "g1", name: "Trip", noteIds: ["a"], collapsed: false, createdAt: 1 }],
+    };
+    const { getByText, getAllByText } = render(
+      <FluentProvider theme={webLightTheme}>
+        <Sidebar {...props} />
+      </FluentProvider>,
+    );
+    act(() => {
+      getByText("Trip").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
+    });
+    act(() => { getByText("Delete group and notes").click(); });
+    const confirm = getAllByText("Delete");
+    act(() => { confirm[confirm.length - 1].click(); });
+    await act(async () => { vi.advanceTimersByTime(250); });
+
+    expect(props.onDeleteGroupAndNotes).toHaveBeenCalledWith("g1", ["a"]);
+    expect(props.onDeleteGroup).not.toHaveBeenCalled();
+    expect(props.onDeleteNotes).not.toHaveBeenCalled();
+  });
+});
+
+describe("Sidebar group rename in flat-list mode", () => {
+  afterEach(cleanup);
+
+  // With a colour filter on, New group created a group whose name field is
+  // never rendered. The rename state it opened made the sidebar ignore every
+  // key, so Delete, F2 and Ctrl+D stopped working.
+  it("keeps sidebar shortcuts working after a group is created under a colour filter", () => {
+    const base = { ...makeProps(docs), colorFilter: "red" as const };
+    const coloured = docs.map((d) => ({ ...d, color: "red" as const }));
+    const props = { ...base, docs: coloured };
+    const { rerender } = render(
+      <FluentProvider theme={webLightTheme}>
+        <Sidebar {...props} />
+      </FluentProvider>,
+    );
+    const withGroup = {
+      ...props,
+      groups: [{ id: "g1", name: "New group", noteIds: [], collapsed: false, createdAt: 1 }],
+      pendingRenameGroupId: "g1",
+    };
+    rerender(
+      <FluentProvider theme={webLightTheme}>
+        <Sidebar {...withGroup} />
+      </FluentProvider>,
+    );
+
+    activateNoteRow(0);
+    expect(press({ key: "Delete" })).toBe(true);
+    expect(props.onDeleteNote).toHaveBeenCalled();
   });
 });
